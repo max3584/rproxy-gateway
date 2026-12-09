@@ -44,8 +44,8 @@ ALSO = [(26, (1, 2)), (27, (1, 2)), (28, (1, 2))]
 # pairs whose CRD install fails upstream: (Kubernetes minor, Gateway API release) -> the issue. Only for a
 # Kubernetes pre-release (beta / rc): a release of that minor, or another Gateway API release, fails as usual
 KNOWN_UPSTREAM = {
-    # 1.38.0-beta.0 refuses v1.7.0's Gateway CRD: the CEL rule of addresses[].routability exceeds the cost budget
-    (38, "v1.7.0"): 125,
+    # empty: #125 (1.38.0-beta.0 refused v1.7.0's Gateway CRD over the CEL cost of addresses[].routability)
+    # no longer happens on 1.38.0-rc.0
 }
 NODE_REPO = "ghcr.io/max3584/rproxy-gateway/kind-node"
 SEMVER = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.(\d+))?$")
