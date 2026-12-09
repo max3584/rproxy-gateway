@@ -79,6 +79,7 @@ spec:
     performance: {workers: 4, udpShards: auto, cpuAffinity: none, busyPollUsecs: 0, splice: {enabled: true}}
     shutdown: {delay: 15s, drain: 25s}  # E (6.)
     http: {http2MaxStreams: 1000, timeouts: {writeStall: 2m}}  # 16.2 (v0.4.21): rproxy's global.http (a settings file)
+    tlsClient: {keyExchange: Classic}   # 18. (v0.4.26): rproxy's global.tls_client (RPROXY_TLS_CLIENT_KEY_EXCHANGE)
     extraEnv: []                        # the class only; names the controller sets are refused
   ui: {visible: true}                   # C: shown to the UI (a Gateway can only turn the class's default to false)
   proxyProtocol:                        # 14. (v0.4.13): PROXY protocol headers from the front end, read on TCP ports
@@ -89,7 +90,7 @@ spec:
     gatewayOverrides: [replicas, podDisruptionBudget, pod.labels, pod.annotations, pod.resources,
       pod.topologySpreadConstraints, service.externalTrafficPolicy, service.loadBalancerSourceRanges,
       service.ipFamilyPolicy, service.labels, service.annotations, rproxy.logLevel, rproxy.performance,
-      rproxy.shutdown, rproxy.http, ui]
+      rproxy.shutdown, rproxy.http, rproxy.tlsClient, ui]
     maxReplicas: 10
     allowedPriorityClasses: []
     allowedLoadBalancerClasses: []
@@ -125,6 +126,7 @@ The default column applies when neither reference sets the field; each is the v0
 | `rproxy.performance` | `RPROXY_WORKERS`, `RPROXY_UDP_SHARDS`, `RPROXY_CPU_AFFINITY`, `RPROXY_BUSY_POLL_USECS`, `RPROXY_SPLICE`, `RPROXY_SPLICE_AFTER`, `RPROXY_SPLICE_FULL_READS`, `RPROXY_SPLICE_PIPE_SIZE` | none | the ranges of rproxy's `global.performance` (these have environment variables, so they are passed so) |
 | `rproxy.shutdown.delay`, `.drain` | `RPROXY_SHUTDOWN_DELAY`, `RPROXY_SHUTDOWN_DRAIN` and the grace period (6.) | `--shutdown-delay` (15 s), `--shutdown-drain` (25 s) | `0s` to `10m`. Not put on rproxy without `features.graceful_shutdown` (it keeps the preStop) |
 | `rproxy.http` | rproxy's settings file (`global.http.timeouts`): `config.json` in the control API Secret and `RPROXY_CONFIG` (16.2) | none (rproxy's defaults, no settings file) | durations up to 365 days (`0s` no limit, not for `http2PingTimeout`), `http2MaxStreams` 1 to 10000. Written only when every pod and the image they roll to are known to have `features.http_stream_limits` (16.2) |
+| `rproxy.tlsClient.keyExchange` | `RPROXY_TLS_CLIENT_KEY_EXCHANGE` (18.) | none (rproxy's default `post_quantum`) | `PostQuantum`, `Classic` (the CRD's enum), passed in rproxy's names (`post_quantum`, `classic`). Replaced as a whole |
 | `rproxy.extraEnv` | the rproxy container | none | `RPROXY_*` only. Names the controller sets (`RPROXY_API_*`, `RPROXY_TOKEN_FILE`, `RPROXY_TLS_*`, `RPROXY_FILES_*`, `RPROXY_CONFIG`, `RPROXY_DATABASE_URL`, `RPROXY_UPDATE*`, `RPROXY_HANDOFF*`, `RPROXY_STATIC_RULES`, `RPROXY_SHUTDOWN_*`, and those of the fields above) are refused |
 | `ui.visible` | whether C's discovery Secret lists the Gateway | the class's value, else `true` | a Gateway cannot make it `true` when the class says `false` (v0.4.3; only with `ui.namespace`) |
 | `proxyProtocol` | `proxy_protocol` of the rule set's tcp rules (14.) | none (no header read) | `from` not empty, at most 64, CIDRs or IPs, no `/0`; `required` defaults to `true`. Replaced as a whole (the Gateway's when both have one) |
@@ -150,7 +152,7 @@ The default column applies when neither reference sets the field; each is the v0
 
 | Field | From a Gateway's reference (tenant) | Why |
 |---|---|---|
-| replicas, PDB, resources, pod labels and annotations, topology spread, externalTrafficPolicy, source ranges, ipFamilyPolicy, Service labels, logLevel, performance, shutdown, `rproxy.http`, ui | allowed by default | stays in their namespace; amounts are bounded by ResourceQuota, LimitRange and `maxReplicas` |
+| replicas, PDB, resources, pod labels and annotations, topology spread, externalTrafficPolicy, source ranges, ipFamilyPolicy, Service labels, logLevel, performance, shutdown, `rproxy.http`, `rproxy.tlsClient`, ui | allowed by default | stays in their namespace; amounts are bounded by ResourceQuota, LimitRange and `maxReplicas` |
 | Service annotations | allowed, but prefixes that pick load balancer addresses (`metallb.universe.tf/`, ...) only through the allow lists (`--service-annotation-prefix`, the class's `policy.serviceAnnotationPrefixes`); others are `InvalidParameters` | the same line as v0.4's `spec.infrastructure.annotations` (the CVE-2020-8554 pattern). A reference gets an error instead of a silent drop |
 | `service.type`, `loadBalancerClass` | not by default | can take outside addresses (the class's `policy` opens them) |
 | nodeSelector, tolerations, affinity, priorityClassName | not by default | dedicated nodes, the control plane, evicting others (the class's `policy` opens them) |
@@ -628,3 +630,49 @@ A listener's `filters.requests` (Gateway API v1.7, experimental) become rproxy v
     Only the listeners on those ports are kept: filters not yet in force are never started on a pod not known (listeners on other ports wait for every pod). It stays fail-closed: a new pod of an older rproxy under the target's name has no rule set before and refuses the whole set (`pre_routing` is a field it does not know). A pod of an older image under a retagged name that is sent `pre_routing` while kept serves nothing for the Gateway until it answers (fail-closed; once it answers, the Gateway is `Lacking`).
 - Claim: `GatewayListenerFilters` is in the GatewayClass's `supportedFeatures` only when, managed, the default image (`--rproxy-image`) is the bundled one with `pre_routing` or one whose Gateway's pods all answered so (remembered), and, fleet, every fleet pod answered so. The bundled rproxy has it from v0.4.22 (`http_options.pre_routing` is in `SHIPPED_FEATURES`), so managed with the default image claims it from the start, and a new Gateway translates its filters with the kinds rproxy-api documents (`DOCUMENTED_KINDS`) before its pods answer.
 - Tests: unit (`listener_filters_*` in `src/render/tests.rs`: mapping and order; what cannot be used, Host, services; references that do not resolve; the per-port rule; comparing filters as built; unknown and lacking; the kept ports; `listener_filters_are_kept_while_a_new_pod_is_not_known` in `src/controller/tests.rs`: a scale-up, a rollout, a pod lacking it, the bundled image, nothing in force; `a_gateway_on_an_image_lacking_listener_filters_stays_placed`: an image of another name lacking it stays placed), a real rproxy (`listener_filters_on_a_real_rproxy` in `tests/rproxy.rs`: the rule set shows `pre_routing`; an ExternalAuth refuses before routing, 403 even for a path no route has; the route is chosen by the header an RproxyMiddleware set; skipped, after checking the listener is not accepted and has no rule (the Gateway stays placed), on an rproxy without `pre_routing`), and `scripts/listener-filters.sh` in the conformance job (Gateway API v1.7.0's suite has no `GatewayListenerFilters` test yet: on kind, a route is chosen by the header set after a listener's ExternalAuth and ExtensionRef, the GatewayClass claims the feature, and with the ExternalAuth's Service gone the listener reports `InvalidListenerFilterRef` and its requests get 500; skipped with CRDs without `listeners[].filters` or an rproxy without `pre_routing`).
+
+## 18. The key exchange of TLS where rproxy is the client (v0.4.26, #139)
+
+The bundled rproxy v0.4.25 offers the post-quantum key exchange X25519MLKEM768 first where it is the TLS client (backends, ACME, OIDC and more), which makes the ClientHello about 1.2 KB bigger (rproxy-api #439). Old devices, load balancers and TLS-inspecting boxes that cannot handle a big ClientHello may then fail to connect. rproxy can leave it out with `key_exchange: classic` (per target: `tls.upstream`, `tls.routes[].upstream`, a service's `tls`; process-wide: `global.tls_client.key_exchange`, the environment variable `RPROXY_TLS_CLIENT_KEY_EXCHANGE`), but the gateway could set neither (BackendTLSPolicy had no place for it, and `rproxy.extraEnv` refuses `RPROXY_TLS_*`). Both get a place.
+
+### 18.1 Per backend: BackendTLSPolicy `options`
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata: {name: legacy, namespace: default}
+spec:
+  targetRefs: [{group: "", kind: Service, name: legacy}]
+  validation: {hostname: legacy.default.svc, wellKnownCACertificates: System}
+  options:
+    rproxy.max3584.net/key-exchange: classic    # classic | post-quantum
+```
+
+- Where: Gateway API's `spec.options` (from v1.2; implementation-specific key/value pairs, implementations' keys carry a domain prefix). Not an annotation or an RproxyPolicy: TLS towards backends belongs to BackendTLSPolicy, and Gateway API gives it this place.
+- What it becomes: `key_exchange` of the services' `tls` made from the policy (backends of HTTPRoutes, GRPCRoutes, ExternalAuth and listener filters) and of `tls.routes[].upstream` of TLSRoutes rproxy terminates and encrypts again (made from the service's `tls`, so the same value), in rproxy's names (`post-quantum` → `post_quantum`). The value uses a hyphen, as Kubernetes annotation values do.
+- Reading: only keys starting with `rproxy.max3584.net/`. Other implementations' keys are not read (a policy can be shared with other implementations).
+- Mistakes: another value of `rproxy.max3584.net/key-exchange`, or another `rproxy.max3584.net/` key (a typo), makes the policy `Accepted: False` (reason `Invalid`, Gateway API's `PolicyReasonInvalid`), and nothing is sent to its backends (500, as without a usable CA). Silently sending with other settings than written (the default key exchange) would hide why an old backend cannot connect. `ResolvedRefs` is about references only and is not changed.
+- rproxy's version: `key_exchange` is written only when every pod of the Gateway has `features.tls_key_exchange` (v0.4.25; `render::Features`, assumed while unknown, like the other features). An older rproxy refuses a whole set with `key_exchange`, so without it nothing is written and the policy's status gets the condition `rproxy.max3584.net/KeyExchange`: `True`, `Applied`; or `False`, `UnsupportedRproxy` (rproxy's default is used; `Accepted` is not changed, so TLS to the backends does not stop in the middle of a rollout). The condition is there only while the policy sets this key and has a usable CA.
+- A policy's value wins over the process-wide one (18.2; rproxy's rule): with `post-quantum`, one backend stays post-quantum even when the process is `Classic`.
+
+### 18.2 Process-wide: RproxyGatewayParameters `rproxy.tlsClient`
+
+```yaml
+spec:
+  rproxy:
+    tlsClient:
+      keyExchange: Classic      # PostQuantum | Classic
+```
+
+- What it becomes: the rproxy container's environment variable `RPROXY_TLS_CLIENT_KEY_EXCHANGE` (`post_quantum`, `classic`). rproxy reads `global.tls_client` only when it starts (`restart`), so it is an environment variable like `rproxy.performance` rather than the settings file (`config.json` of 16.2): it is in the pod template, and a change takes effect through a rolling update. rproxy v0.4.17 to v0.4.24 does not start with an unknown key in its settings file (16.2), but merely ignores an unknown environment variable, so it is passed without checking the version (no effect on an older rproxy; the CRD's description and the GUIDE say so).
+- Scope: all TLS where that Gateway's rproxy is the client and that sets no `key_exchange` of its own (BackendTLSPolicy backends, ACME, OIDC, CrowdSec and more).
+- `RPROXY_TLS_*` stays refused in `rproxy.extraEnv` (the same prefix as the control API's certificate `RPROXY_TLS_CERT`, `RPROXY_TLS_KEY`; opening one name would add exceptions, so a field was added instead).
+- Who decides: it affects only the outgoing TLS of the Gateway's own pods, so like `rproxy.http` a Gateway's parameters may set it by default (`rproxy.tlsClient` is in the default `policy.gatewayOverrides`). Per backend, tenants could decide it anyway with BackendTLSPolicy `options`. Replaced as a whole (with both the class's and the Gateway's, the Gateway's).
+- Validation: the CRD's enum (`PostQuantum`, `Classic`).
+- **fleet**: the chart's `fleet.tlsClient` (in the shape of rproxy's `global.tls_client`, `{key_exchange: classic}`; default `{}`) becomes `RPROXY_TLS_CLIENT_KEY_EXCHANGE` of the DaemonSet. `values.schema.json` checks the name and the value (`post_quantum`, `classic`). `RPROXY_TLS_*` in `fleet.extraEnv` stays refused.
+
+### 18.3 Tests
+
+- Unit: `backend_tls_key_exchange` in `src/render/tests.rs` (`classic` and `post-quantum`, other implementations' keys not read, a wrong key or value giving `Invalid` and 500, an older rproxy getting nothing and `UnsupportedRproxy`) and `tls_route_terminated_with_a_backend_tls_policy` (on `tls.routes[].upstream` too); `tls_client_key_exchange` in `src/render/params.rs` (the variable, merging, `policy`, refused in `extraEnv`); the pod's environment in `src/controller/provision.rs`.
+- Real rproxy: `backend_tls_key_exchange_on_a_real_rproxy` in `tests/rproxy.rs`. rproxy starts with the environment made from the parameters' `Classic`; a backend without `options` gets a small ClientHello (X25519 only) and the backend of a `post-quantum` policy a big one carrying X25519MLKEM768, checked by the ClientHello's length at the backends (skipped on an rproxy without `features.tls_key_exchange`).
+- CI's `helm template`: `fleet.tlsClient`'s variable and what `values.schema.json` refuses.

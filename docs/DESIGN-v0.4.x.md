@@ -79,6 +79,7 @@ spec:
     performance: {workers: 4, udpShards: auto, cpuAffinity: none, busyPollUsecs: 0, splice: {enabled: true}}
     shutdown: {delay: 15s, drain: 25s}  # E（6.）
     http: {http2MaxStreams: 1000, timeouts: {writeStall: 2m}}  # 16.2（v0.4.21）。rproxy の global.http（設定ファイル）
+    tlsClient: {keyExchange: Classic}   # 18.（v0.4.26）。rproxy の global.tls_client（RPROXY_TLS_CLIENT_KEY_EXCHANGE）
     extraEnv: []                        # クラスだけ。コントローラが決める名前は書けない
   ui: {visible: true}                   # C。UI に見せるか（Gateway はクラスの既定を false にだけできる）
   proxyProtocol:                        # 14.（v0.4.13）。前段の PROXY protocol のヘッダを TCP のポートで読む
@@ -89,7 +90,7 @@ spec:
     gatewayOverrides: [replicas, podDisruptionBudget, pod.labels, pod.annotations, pod.resources,
       pod.topologySpreadConstraints, service.externalTrafficPolicy, service.loadBalancerSourceRanges,
       service.ipFamilyPolicy, service.labels, service.annotations, rproxy.logLevel, rproxy.performance,
-      rproxy.shutdown, rproxy.http, ui]
+      rproxy.shutdown, rproxy.http, rproxy.tlsClient, ui]
     maxReplicas: 10
     allowedPriorityClasses: []
     allowedLoadBalancerClasses: []
@@ -125,6 +126,7 @@ spec:
 | `rproxy.performance` | `RPROXY_WORKERS`・`RPROXY_UDP_SHARDS`・`RPROXY_CPU_AFFINITY`・`RPROXY_BUSY_POLL_USECS`・`RPROXY_SPLICE`・`RPROXY_SPLICE_AFTER`・`RPROXY_SPLICE_FULL_READS`・`RPROXY_SPLICE_PIPE_SIZE` | なし | rproxy の `global.performance` と同じ範囲（環境変数のある項目なので環境変数で渡す） |
 | `rproxy.shutdown.delay`・`.drain` | `RPROXY_SHUTDOWN_DELAY`・`RPROXY_SHUTDOWN_DRAIN` と猶予（6.） | `--shutdown-delay`（15 秒）・`--shutdown-drain`（25 秒） | `0s`〜`10m`。`features.graceful_shutdown` のない rproxy には写さない（preStop のまま） |
 | `rproxy.http` | rproxy の設定ファイル（`global.http.timeouts`）：制御 API の Secret の `config.json` と `RPROXY_CONFIG`（16.2） | なし（rproxy の既定、設定ファイルなし） | 時間は 365 日まで（`0s` は上限なし、`http2PingTimeout` は不可）、`http2MaxStreams` は 1〜10000。すべての Pod と入れ替える先のイメージが `features.http_stream_limits` を持つと分かったときだけ書く（16.2） |
+| `rproxy.tlsClient.keyExchange` | `RPROXY_TLS_CLIENT_KEY_EXCHANGE`（18.） | なし（rproxy の既定 `post_quantum`） | `PostQuantum`・`Classic`（CRD の列挙）。rproxy の名前（`post_quantum`・`classic`）にして渡す。丸ごと置き換え |
 | `rproxy.extraEnv` | rproxy のコンテナ | なし | `RPROXY_*` だけ。コントローラが決める名前（`RPROXY_API_*`・`RPROXY_TOKEN_FILE`・`RPROXY_TLS_*`・`RPROXY_FILES_*`・`RPROXY_CONFIG`・`RPROXY_DATABASE_URL`・`RPROXY_UPDATE*`・`RPROXY_HANDOFF*`・`RPROXY_STATIC_RULES`・`RPROXY_SHUTDOWN_*`、上の項目で渡す名前）は誤り |
 | `ui.visible` | C の発見の Secret に載せるか | クラスの値、なければ `true` | Gateway はクラスが `false` のとき `true` にできない（v0.4.3 から。`ui.namespace` のときだけ効く） |
 | `proxyProtocol` | ルールセットの tcp のルールの `proxy_protocol`（14.） | なし（ヘッダを読まない） | `from` は空にできず 64 件まで、CIDR か IP、`/0` は誤り。`required` の既定は `true`。丸ごと置き換え（クラスと Gateway の両方にあれば Gateway のもの） |
@@ -150,7 +152,7 @@ spec:
 
 | 項目 | Gateway の参照（テナント） | 理由 |
 |---|---|---|
-| replicas・PDB・resources・Pod のラベル／注釈・topologySpread・externalTrafficPolicy・sourceRanges・ipFamilyPolicy・Service のラベル・logLevel・performance・shutdown・`rproxy.http`・ui | 既定で許す | 自分の namespace の中で済む。量は ResourceQuota・LimitRange と `maxReplicas` で抑える |
+| replicas・PDB・resources・Pod のラベル／注釈・topologySpread・externalTrafficPolicy・sourceRanges・ipFamilyPolicy・Service のラベル・logLevel・performance・shutdown・`rproxy.http`・`rproxy.tlsClient`・ui | 既定で許す | 自分の namespace の中で済む。量は ResourceQuota・LimitRange と `maxReplicas` で抑える |
 | Service の注釈 | 許すが、LB のアドレスを決める接頭辞（`metallb.universe.tf/` など）は許可リスト（`--service-annotation-prefix`、クラスの `policy.serviceAnnotationPrefixes`）を通ったものだけ。ほかは `InvalidParameters` | v0.4 の `spec.infrastructure.annotations` と同じ線（CVE-2020-8554 の形）。参照では黙って落とさず誤りにする |
 | `service.type`・`loadBalancerClass` | 既定で許さない | 外へのアドレスを取れる（クラスの `policy` で開ける） |
 | nodeSelector・tolerations・affinity・priorityClassName | 既定で許さない | 専用ノード・コントロールプレーンに載る、ほかを追い出す（クラスの `policy` で開ける） |
@@ -628,3 +630,49 @@ Gateway API v1.7 の listener の `filters.requests`（experimental）を、rpro
     残すのはそのポートの listener だけで、まだ効いていない listener のフィルタを分からない Pod で始めることはしない（ほかのポートの listener はすべての Pod が答えるのを待つ）。これでも閉じたまま：入れ替える先の名前で古い rproxy の Pod が立っても、その Pod には前のルールセットがなく、`pre_routing` を知らないのでルールセットを丸ごと断る（フィルタなしで配らない）。付け直したタグの古いイメージの Pod に残す形で `pre_routing` を送ると、その Pod は答えるまでその Gateway の何も配らない（閉じたまま。答えれば `Lacking` になる）。
 - 名乗り：GatewayClass の `supportedFeatures` の `GatewayListenerFilters` は、managed では既定のイメージ（`--rproxy-image`）が同梱のイメージで `pre_routing` を持つか、そのイメージの Gateway の Pod がすべて答えたとき（覚えておく）、fleet では fleet の Pod がすべて答えたときだけ。同梱の rproxy は v0.4.22 から持つ（`SHIPPED_FEATURES` に `http_options.pre_routing`）ので、既定のイメージの managed は初めから名乗り、新しい Gateway も Pod が答える前から rproxy-api の文書にある種類（`DOCUMENTED_KINDS`）で翻訳する。
 - 試験：単体（`src/render/tests.rs` の `listener_filters_*`：対応づけと順番、使えないもの・Host・service、解決しない参照、ポートごとの決まり、組み立てた形での比べ方、分からないとき・持たないとき、残すポート。`src/controller/tests.rs` の `listener_filters_are_kept_while_a_new_pod_is_not_known`：Pod が増えたとき・rollout・持たない Pod・同梱のイメージ・効いていないとき。`a_gateway_on_an_image_lacking_listener_filters_stays_placed`：持たない別の名前のイメージで配置したままになること）、本物の rproxy（`tests/rproxy.rs` の `listener_filters_on_a_real_rproxy`：rproxy のルールセットに `pre_routing` が見えること、ExternalAuth がルートの照合の前に断る（ルートのないパスでも 403）、RproxyMiddleware が付けたヘッダでルートを選ぶ。`pre_routing` のない rproxy では listener が受け付けられず（Gateway は配置したまま）ルールもないことを確かめて飛ばす）、conformance のジョブの `scripts/listener-filters.sh`（Gateway API v1.7.0 の suite には `GatewayListenerFilters` の試験がまだないので、kind で listener の ExternalAuth と ExtensionRef の後にそのヘッダでルートを選べること、GatewayClass が名乗ること、ExternalAuth の Service をなくすと `InvalidListenerFilterRef` と 500 になることを確かめる。`listeners[].filters` のない CRD・`pre_routing` のない rproxy では飛ばす）。
+
+## 18. rproxy がクライアントになる TLS の鍵交換（v0.4.26、#139）
+
+同梱の rproxy v0.4.25 は、rproxy がクライアントになる TLS（転送先・ACME・OIDC など）で耐量子の鍵交換 X25519MLKEM768 を先に出すようになり、ClientHello が約 1.2 KB 大きくなった（rproxy-api #439）。大きな ClientHello を扱えない古い機器・ロードバランサ・TLS を検査する箱が転送先だと、つながらなくなることがある。rproxy には外す設定 `key_exchange: classic`（転送先ごと：`tls.upstream`・`tls.routes[].upstream`・サービスの `tls`。プロセス全体：`global.tls_client.key_exchange`、環境変数 `RPROXY_TLS_CLIENT_KEY_EXCHANGE`）があるが、gateway からは書けなかった（BackendTLSPolicy の形に口がなく、`RPROXY_TLS_*` は `rproxy.extraEnv` で断る）。両方に口を足す。
+
+### 18.1 転送先ごと：BackendTLSPolicy の `options`
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata: {name: legacy, namespace: default}
+spec:
+  targetRefs: [{group: "", kind: Service, name: legacy}]
+  validation: {hostname: legacy.default.svc, wellKnownCACertificates: System}
+  options:
+    rproxy.max3584.net/key-exchange: classic    # classic | post-quantum
+```
+
+- 口：Gateway API の `spec.options`（v1.2 から。実装ごとの key/value。実装のキーはドメインの接頭辞を付ける決まり）。注釈や RproxyPolicy にしないのは、転送先の TLS の設定は BackendTLSPolicy の持ち物で、Gateway API がそのための口を用意しているため。
+- 写す先：そのポリシーから作るサービスの `tls`（HTTPRoute・GRPCRoute・ExternalAuth・listener のフィルタの転送先）と、rproxy が終端して暗号化し直す TLSRoute の `tls.routes[].upstream`（サービスの `tls` から作るので同じ値）の `key_exchange`。値は rproxy の名前にする（`post-quantum` → `post_quantum`）。値は Kubernetes の注釈の書き方に合わせてハイフンにした。
+- 読み方：`rproxy.max3584.net/` で始まるキーだけを読む。ほかの実装のキーは読まない（同じポリシーをほかの実装と分け合えるように）。
+- 誤り：`rproxy.max3584.net/key-exchange` のほかの値、`rproxy.max3584.net/` のほかのキー（書き間違い）は、ポリシーを `Accepted: False`（reason `Invalid`、Gateway API の `PolicyReasonInvalid`）にし、そのポリシーの転送先には何も送らない（使える CA がないときと同じ 500）。書いたのと違う設定（既定の鍵交換）で黙って送ると、古い転送先ではつながらない原因が分からなくなるため。`ResolvedRefs` は参照だけを表すので変えない。
+- rproxy の版：`features.tls_key_exchange`（v0.4.25）を Gateway のすべての Pod が持つとき（`render::Features`。分からないあいだはほかの項目と同じく持つものとして描く）だけ `key_exchange` を書く。古い rproxy は `key_exchange` のある組を丸ごと断るので、持たなければ書かず、ポリシーの状態に条件 `rproxy.max3584.net/KeyExchange` を出す：`True`・`Applied`、`False`・`UnsupportedRproxy`（rproxy の既定で送る。`Accepted` は変えない：rollout の途中で転送先への TLS そのものを止めないため）。条件はポリシーがこのキーを書き、使える CA があるときだけ。
+- プロセス全体の値（18.2）より、ポリシーの値が勝つ（rproxy の決まり）。`post-quantum` を書けば、プロセス全体を `Classic` にしたときもその転送先だけ耐量子にできる。
+
+### 18.2 プロセス全体：RproxyGatewayParameters の `rproxy.tlsClient`
+
+```yaml
+spec:
+  rproxy:
+    tlsClient:
+      keyExchange: Classic      # PostQuantum | Classic
+```
+
+- 写す先：rproxy のコンテナの環境変数 `RPROXY_TLS_CLIENT_KEY_EXCHANGE`（`post_quantum`・`classic`）。rproxy の `global.tls_client` は起動のときにだけ読む（`restart`）ので、設定ファイル（16.2 の `config.json`）ではなく `rproxy.performance` と同じ環境変数にした：Pod のテンプレートに入り、変えれば rolling update で効く。v0.4.17〜v0.4.24 の rproxy は設定ファイルの知らない項目で起動しない（16.2）が、知らない環境変数は読まないだけなので、版を確かめずに渡せる（古い rproxy では効かない。CRD の説明と GUIDE に書く）。
+- 効く範囲：その Gateway の rproxy がクライアントになる TLS のうち、自分の `key_exchange` を持たないものすべて（BackendTLSPolicy の転送先、ACME、OIDC、CrowdSec など）。
+- `RPROXY_TLS_*` は今までどおり `rproxy.extraEnv` で断る（制御 API の証明書 `RPROXY_TLS_CERT`・`RPROXY_TLS_KEY` と同じ接頭辞。名前だけを開けると例外が増えるので、項目を足した）。
+- 誰が決めるか：自分の Gateway の Pod の外向きの TLS だけに効くので、`rproxy.http` と同じく Gateway の参照でも既定で書ける（`policy.gatewayOverrides` の既定に `rproxy.tlsClient`）。BackendTLSPolicy の `options` で転送先ごとにはもともとテナントが決められる。丸ごと置き換え（クラスと Gateway の両方にあれば Gateway のもの）。
+- 検証：CRD の列挙（`PostQuantum`・`Classic`）。
+- **fleet**：chart の `fleet.tlsClient`（rproxy の `global.tls_client` の形のまま、`{key_exchange: classic}`。既定 `{}`）を DaemonSet の `RPROXY_TLS_CLIENT_KEY_EXCHANGE` にする。`values.schema.json` が名前と値（`post_quantum`・`classic`）を確かめる。`fleet.extraEnv` の `RPROXY_TLS_*` も今までどおり断る。
+
+### 18.3 試験
+
+- 単体：`src/render/tests.rs` の `backend_tls_key_exchange`（`classic`・`post-quantum` の写し方、ほかの実装のキーを読まないこと、誤ったキー・値で `Invalid` と 500、古い rproxy で書かず `UnsupportedRproxy`）と `tls_route_terminated_with_a_backend_tls_policy`（`tls.routes[].upstream` にも付くこと）、`src/render/params.rs` の `tls_client_key_exchange`（環境変数・合わせ方・`policy`・`extraEnv` で断ること）、`src/controller/provision.rs` の Pod の環境変数。
+- 本物の rproxy：`tests/rproxy.rs` の `backend_tls_key_exchange_on_a_real_rproxy`。parameters の `Classic` から作った環境変数で rproxy を起動し、`options` のない転送先には小さな ClientHello（X25519 だけ）、`post-quantum` のポリシーの転送先には X25519MLKEM768 の入った大きな ClientHello が届くことを、転送先で ClientHello の長さを見て確かめる（`features.tls_key_exchange` のない rproxy では飛ばす）。
+- CI の `helm template`：`fleet.tlsClient` の環境変数と、`values.schema.json` が断るもの。

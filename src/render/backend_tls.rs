@@ -10,6 +10,13 @@
 //!   ClusterTrustBundles (`spec.trustBundle`, by name, GEP-5075), written as one file; `wellKnownCACertificates: System` uses rproxy's
 //!   default roots. A policy without a usable CA gets `Accepted: False`
 //!   (`NoValidCACertificate`) and requests for its backends are answered with 500.
+//! - `options` (implementation-specific, domain-prefixed keys): `rproxy.max3584.net/key-exchange`
+//!   (`classic` / `post-quantum`) is rproxy's `key_exchange` towards these backends (rproxy v0.4.25,
+//!   `features.tls_key_exchange`, #139). Keys of other implementations are left alone; another key or
+//!   value of ours makes the policy `Accepted: False` (`Invalid`) and its backends are answered with 500
+//!   (as without a CA: never sent with other settings than the policy asks for). An rproxy without the
+//!   feature gets no `key_exchange` (its own default), and the condition `rproxy.max3584.net/KeyExchange`
+//!   says so.
 
 use std::collections::BTreeMap;
 
@@ -37,6 +44,33 @@ pub struct BackendTlsPolicySpec {
 	pub target_refs: Vec<TargetRef>,
 	#[serde(default)]
 	pub validation: Validation,
+	/// Implementation-specific settings (Gateway API v1.2 and later).
+	#[serde(default)]
+	pub options: BTreeMap<String, String>,
+}
+
+/// The `options` key for rproxy's `key_exchange` (#139).
+pub const KEY_EXCHANGE_OPTION: &str = "rproxy.max3584.net/key-exchange";
+
+/// The policy condition about `rproxy.max3584.net/key-exchange` (only while a policy sets it).
+pub const KEY_EXCHANGE_CONDITION: &str = "rproxy.max3584.net/KeyExchange";
+
+/// Our keys of `options` (`rproxy.max3584.net/...`): rproxy's `key_exchange`, if set. An error names the
+/// key or value that is not ours.
+pub fn options(options: &BTreeMap<String, String>) -> Result<Option<&'static str>, String> {
+	let mut kx = None;
+	for (k, v) in options {
+		let Some(name) = k.strip_prefix("rproxy.max3584.net/") else { continue };
+		if name != "key-exchange" {
+			return Err(format!("options: {k}: not an option of rproxy-gateway (only {KEY_EXCHANGE_OPTION})"));
+		}
+		kx = Some(match v.as_str() {
+			"classic" => "classic",
+			"post-quantum" => "post_quantum",
+			_ => return Err(format!("options: {k}: {v:?}: classic or post-quantum")),
+		});
+	}
+	Ok(kx)
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -55,7 +89,8 @@ pub struct TargetRef {
 pub struct Validation {
 	#[serde(default)]
 	pub ca_certificate_refs: Vec<crate::k8s::gateway::LocalObjectReference>,
-	#[serde(default)]
+	/// `CA` in capitals: camelCase would read `wellKnownCaCertificates`, which nobody writes.
+	#[serde(default, rename = "wellKnownCACertificates")]
 	pub well_known_ca_certificates: Option<String>,
 	#[serde(default)]
 	pub hostname: String,
@@ -124,7 +159,20 @@ pub fn index(world: &World, client: Option<&(String, String)>, files: &mut BTree
 	for p in policies {
 		let ns = p.metadata.namespace.clone().unwrap_or_default();
 		let key = (ns.clone(), p.metadata.name.clone().unwrap_or_default());
-		let (tls, resolved) = settings(world, &ns, &p.spec.validation, client, files, opts);
+		let (mut tls, resolved) = settings(world, &ns, &p.spec.validation, client, files, opts);
+		let mut extra = vec![];
+		let invalid = match (well_known(&p.spec.validation), options(&p.spec.options)) {
+			(Err(e), _) | (_, Err(e)) => Some(e),
+			// a policy without a usable CA: nothing is sent, nothing to say about the key exchange
+			(_, Ok(Some(kx))) if matches!(tls, Tls::Use(_)) => {
+				extra.push(key_exchange(&mut tls, kx, opts.features.tls_key_exchange));
+				None
+			}
+			_ => None,
+		};
+		if invalid.is_some() {
+			tls = Tls::Invalid;
+		}
 		let mut conds = vec![];
 		let mut conflicted = false;
 		for t in p.spec.target_refs.iter().filter(|t| t.group.is_empty() && t.kind == "Service") {
@@ -138,13 +186,46 @@ pub fn index(world: &World, client: Option<&(String, String)>, files: &mut BTree
 		}
 		conds.push(match (&tls, conflicted) {
 			(_, true) => Cond::new("Accepted", false, "Conflicted", "an older BackendTLSPolicy has the same target"),
+			(Tls::Invalid, _) if invalid.is_some() => Cond::new("Accepted", false, "Invalid", invalid.clone().unwrap_or_default()),
 			(Tls::Invalid, _) => Cond::new("Accepted", false, "NoValidCACertificate", resolved.message.clone()),
 			(Tls::Use(_), false) => Cond::ok("Accepted", "Accepted"),
 		});
 		conds.push(resolved);
+		// only for a policy that is used: a conflicted one sets nothing
+		if !conflicted {
+			conds.extend(extra);
+		}
 		out.states.insert(key.clone(), PolicyState { key, generation: p.metadata.generation.unwrap_or(0), conds });
 	}
 	out
+}
+
+/// `wellKnownCACertificates`: empty or `System`; another value makes the policy `Accepted: False`
+/// (`Invalid`; the Gateway API's type says MUST).
+fn well_known(v: &Validation) -> Result<(), String> {
+	match v.well_known_ca_certificates.as_deref() {
+		None | Some("" | "System") => Ok(()),
+		Some(w) => Err(format!("validation.wellKnownCACertificates: {w:?}: only System is supported")),
+	}
+}
+
+/// Puts `key_exchange` on a usable policy's `tls` when the Gateway's rproxy takes it (`have`); the
+/// policy's condition `rproxy.max3584.net/KeyExchange`.
+fn key_exchange(tls: &mut Tls, kx: &str, have: bool) -> Cond {
+	if !have {
+		return Cond::new(
+			KEY_EXCHANGE_CONDITION,
+			false,
+			"UnsupportedRproxy",
+			format!(
+				"{KEY_EXCHANGE_OPTION} needs a newer rproxy (GET /capabilities: tls_key_exchange, rproxy v0.4.25): not set, rproxy's own key exchange applies"
+			),
+		);
+	}
+	if let Tls::Use(v) = tls {
+		v["key_exchange"] = json!(kx);
+	}
+	Cond::new(KEY_EXCHANGE_CONDITION, true, "Applied", format!("key_exchange {kx} towards the backends"))
 }
 
 /// rproxy's service `tls` of a policy's validation, and its `ResolvedRefs`.
@@ -205,7 +286,9 @@ fn settings(
 	}
 	let system = v.well_known_ca_certificates.as_deref() == Some("System");
 	if bundle.is_empty() && !system {
-		if resolved.status {
+		// no reference and no CA: ResolvedRefs says so, unless wellKnownCACertificates names an unknown set
+		// (that is `Accepted: False`, `Invalid`, not a reference)
+		if resolved.status && v.well_known_ca_certificates.as_deref().unwrap_or_default().is_empty() {
 			resolved = Cond::new("ResolvedRefs", false, "InvalidCACertificateRef", "no CA certificate");
 		}
 		return (Tls::Invalid, resolved);

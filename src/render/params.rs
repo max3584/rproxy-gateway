@@ -67,6 +67,7 @@ pub const DEFAULT_OVERRIDES: &[&str] = &[
 	"rproxy.performance",
 	"rproxy.shutdown",
 	"rproxy.http",
+	"rproxy.tlsClient",
 	"ui",
 ];
 
@@ -292,6 +293,7 @@ pub fn set_paths(spec: &Spec) -> Vec<&'static str> {
 		add(r.performance.is_some(), "rproxy.performance");
 		add(r.shutdown.is_some(), "rproxy.shutdown");
 		add(r.http.is_some(), "rproxy.http");
+		add(r.tls_client.is_some(), "rproxy.tlsClient");
 		add(r.extra_env.is_some(), "rproxy.extraEnv");
 	}
 	add(spec.ui.is_some(), "ui");
@@ -782,7 +784,7 @@ pub fn settings_file(spec: &Spec) -> Option<String> {
 	Some(format!("{}\n", serde_json::to_string_pretty(&doc).unwrap_or_default()))
 }
 
-/// rproxy's extra environment variables from `spec` (logLevel, performance, extraEnv), checked before.
+/// rproxy's extra environment variables from `spec` (logLevel, performance, tlsClient, extraEnv), checked before.
 pub fn rproxy_env(spec: &Spec) -> Vec<EnvVar> {
 	let mut out = vec![];
 	let Some(r) = &spec.rproxy else { return out };
@@ -792,6 +794,10 @@ pub fn rproxy_env(spec: &Spec) -> Vec<EnvVar> {
 	}
 	if let Some(p) = &r.performance {
 		out.extend(performance_env(p).unwrap_or_default().iter().map(|(n, v)| env(n, v)));
+	}
+	// read at the start only (rproxy v0.4.25; older ones ignore it): in the pod template, so a change rolls the pods
+	if let Some(k) = r.tls_client.as_ref().and_then(|t| t.key_exchange) {
+		out.push(env("RPROXY_TLS_CLIENT_KEY_EXCHANGE", k.as_str()));
 	}
 	out.extend(r.extra_env.iter().flatten().filter_map(|e| read::<EnvVar>(e).ok()));
 	out
@@ -849,6 +855,7 @@ pub fn merge(base: &Spec, over: &Spec) -> Spec {
 			performance: o.performance.clone().or_else(|| b.performance.clone()),
 			shutdown: o.shutdown.clone().or_else(|| b.shutdown.clone()),
 			http: o.http.clone().or_else(|| b.http.clone()),
+			tls_client: o.tls_client.clone().or_else(|| b.tls_client.clone()),
 			extra_env: o.extra_env.clone().or_else(|| b.extra_env.clone()),
 		}),
 		(b, o) => o.clone().or_else(|| b.clone()),
@@ -1178,6 +1185,37 @@ spec:
 			both("  policy: {gatewayOverrides: [replicas]}", "  rproxy: {http: {http2MaxStreams: 500}}")
 				.unwrap_err()
 				.contains("spec.rproxy.http: not allowed by the GatewayClass")
+		);
+	}
+
+	/// #139: `rproxy.tlsClient.keyExchange` becomes RPROXY_TLS_CLIENT_KEY_EXCHANGE (rproxy's names); a
+	/// Gateway may set it by default and replaces the class's as a whole; the variable stays closed to extraEnv.
+	#[test]
+	fn tls_client_key_exchange() {
+		let both = |class: &str, gw: &str| resolve(&format!("{CLASS}{}{}", class_params(class), gateway(gw)));
+		let kx = |p: &Spec| rproxy_env(p).into_iter().find(|e| e.name == "RPROXY_TLS_CLIENT_KEY_EXCHANGE").and_then(|e| e.value);
+		let p = both("  replicas: 1", "  rproxy: {tlsClient: {keyExchange: Classic}}").unwrap().unwrap();
+		assert_eq!(kx(&p).as_deref(), Some("classic"));
+		let p =
+			both("  rproxy: {tlsClient: {keyExchange: Classic}}", "  rproxy: {tlsClient: {keyExchange: PostQuantum}}").unwrap().unwrap();
+		assert_eq!(kx(&p).as_deref(), Some("post_quantum"), "the Gateway's wins");
+		let p = both("  rproxy: {tlsClient: {keyExchange: Classic}}", "  rproxy: {logLevel: info}").unwrap().unwrap();
+		assert_eq!(kx(&p).as_deref(), Some("classic"), "the class's stays");
+		let p = both("  rproxy: {tlsClient: {keyExchange: Classic}}", "  rproxy: {tlsClient: {}}").unwrap().unwrap();
+		assert_eq!(kx(&p), None, "replaced as a whole: rproxy's default");
+		assert_eq!(kx(&both("  replicas: 1", "  replicas: 2").unwrap().unwrap()), None, "not set: no variable");
+		// closed by the class's policy
+		assert!(
+			both("  policy: {gatewayOverrides: [replicas]}", "  rproxy: {tlsClient: {keyExchange: Classic}}")
+				.unwrap_err()
+				.contains("spec.rproxy.tlsClient: not allowed by the GatewayClass")
+		);
+		assert!(both("  policy: {gatewayOverrides: [rproxy.tlsClient]}", "  rproxy: {tlsClient: {keyExchange: Classic}}").is_ok());
+		// the variable itself stays the controller's (RPROXY_TLS_*)
+		assert!(
+			both("  rproxy: {extraEnv: [{name: RPROXY_TLS_CLIENT_KEY_EXCHANGE, value: classic}]}", "  replicas: 1")
+				.unwrap_err()
+				.contains("set by the controller")
 		);
 	}
 

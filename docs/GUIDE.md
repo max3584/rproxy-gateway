@@ -1155,6 +1155,21 @@ spec:
 
 効いたかは、`kubectl -n default describe backendtlspolicy secure-app` の `Status.Ancestors`（Gateway ごとの状態）で確かめます。
 
+**古い転送先に耐量子の鍵交換を外す（rproxy 固有）**：rproxy v0.4.25 からは、rproxy から転送先への TLS で耐量子の鍵交換 X25519MLKEM768 を先に出すので、ClientHello が約 1.2 KB 大きくなります。大きな ClientHello を扱えない古い機器・ロードバランサ・TLS を検査する箱が転送先だと、つながらなくなることがあります。その転送先だけ外すには、BackendTLSPolicy の `options` に `rproxy.max3584.net/key-exchange: classic` を書きます（v0.4.26）。
+
+```yaml
+spec:
+  targetRefs: [{group: "", kind: Service, name: legacy-app}]
+  validation: {hostname: legacy-app.default.svc, wellKnownCACertificates: System}
+  options:
+    rproxy.max3584.net/key-exchange: classic    # または post-quantum（rproxy の既定）
+```
+
+- `options` は Gateway API の実装ごとの項目です（Gateway API v1.2 から）。ほかの実装の名前のキーは読みません。
+- 値は `classic`（X25519・P-256・P-384 だけ）か `post-quantum`（X25519MLKEM768 を先に）。ほかの値や、`rproxy.max3584.net/` で始まるほかのキーは `Accepted: False`（reason `Invalid`）になり、使える CA がないときと同じく、その backend へのリクエストには 500 を返します（書いたのと違う設定で送らないため）。
+- 効いたかは、ポリシーの状態の条件 `rproxy.max3584.net/KeyExchange` で分かります（`True`・`Applied`、rproxy が古ければ `False`・`UnsupportedRproxy` で、rproxy の既定のまま送ります）。
+- Gateway のすべての転送先（と ACME・OIDC など rproxy がクライアントになるすべての TLS）で外すなら、RproxyGatewayParameters の `rproxy.tlsClient.keyExchange: Classic`（[8.4](#84-rproxygatewayparameters)）を使います。ポリシーの `options` は、それに勝ちます。
+
 ### 7.2 ClusterTrustBundle とクライアント証明書の確かめ
 
 この節では、CA の証明書をクラスタ全体で共有する ClusterTrustBundle の使い方と、クライアントに証明書を求める（mTLS）設定を説明します。
@@ -1679,6 +1694,7 @@ spec:
 | `rproxy.performance` | rproxy の性能の設定（ワーカーの数など） | 書ける |
 | `rproxy.shutdown` | 止まるときの `delay`・`drain`（意味は [1.3](#13-主な-chart-の値) の `managed.shutdown`） | 書ける |
 | `rproxy.http` | クライアントとの HTTP の接続の上限（`http2MaxStreams`・`timeouts`） | 書ける |
+| `rproxy.tlsClient.keyExchange` | rproxy がクライアントになる TLS（転送先・ACME・OIDC など）の鍵交換：`PostQuantum`（rproxy の既定）か `Classic`（耐量子の X25519MLKEM768 を外す。[7.1](#71-backendtlspolicy)）。rproxy v0.4.25 から効きます | 書ける |
 | `rproxy.image`・`rproxy.extraEnv` | rproxy のイメージと、追加の環境変数（`RPROXY_*`） | 書けない（クラスの参照だけ） |
 | `proxyProtocol` | 前段のロードバランサが付ける PROXY protocol のヘッダを読む（[PLATFORM.md](PLATFORM.md)） | 書けない（クラスで開ける） |
 
@@ -1832,6 +1848,7 @@ kubectl get gateway -A        # ADDRESS が変わったことを確かめる
 |---|---|
 | `RproxyGatewayParameters`（replicas 以外の Pod の形）、`spec.infrastructure` のラベル・注釈 | Pod の rolling update になります（10.3 のしかけで通信は止まりません）。replicas の変更は Pod を足す・減らすだけです |
 | `rproxy.http` の値 | Pod は入れ替わりません。rproxy が設定ファイルを読み直します（kubelet がファイルを更新するまで 1 分ほどかかります）。初めて付けたときと、全部外したときだけ rolling update になります |
+| `rproxy.tlsClient` の値 | rolling update になります（rproxy は起動するときにだけ読みます） |
 | `service.type` の変更 | Service が変わり、ロードバランサのアドレスが変わります |
 | コントローラの更新（rproxy や certsync のイメージが変わる） | managed のすべての Gateway で rolling update になります |
 
@@ -2456,7 +2473,7 @@ curl -i -H 'Host: anything.example.com' http://$ADDR/no-such-path
 |---|---|---|---|
 | RproxyPolicy | `Accepted: False`（`Invalid`・`TargetNotFound`） | 時間の書き方の誤り、または指したリスナーがない | 値か `sectionName` を直します |
 | RproxyRule | `Accepted: False`（`Conflicted`・`Invalid`・`NotAllowed`） | 同じキーのルールがある、rproxy が断った、クラスが RproxyRule を切っている | ポートを変える、message を見る、`policy.rproxyRules` を見ます |
-| BackendTLSPolicy | `Accepted: False`（`NoValidCACertificate`・`Conflicted`） | 使える CA がない、または同じ対象により古いポリシーがある | CA の ConfigMap（`ca.crt`）を直すか、ポリシーを 1 つにします |
+| BackendTLSPolicy | `Accepted: False`（`NoValidCACertificate`・`Conflicted`・`Invalid`） | 使える CA がない、同じ対象により古いポリシーがある、または `options` の `rproxy.max3584.net/` のキーか値の誤り | CA の ConfigMap（`ca.crt`）を直す、ポリシーを 1 つにする、または `options` を直します（[7.1](#71-backendtlspolicy)） |
 
 **状態は正常なのに、通信がおかしいとき**
 

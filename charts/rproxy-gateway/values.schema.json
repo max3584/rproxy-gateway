@@ -78,6 +78,21 @@
               }
             }
           }
+        },
+        "tlsClient": {
+          "description": "rproxy's global.tls_client on the fleet's pods, in rproxy's names (RPROXY_TLS_CLIENT_KEY_EXCHANGE)",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "key_exchange": {
+              "type": "string",
+              "enum": [
+                "post_quantum",
+                "classic"
+              ],
+              "description": "the key exchange where rproxy is the TLS client (rproxy v0.4.25): post_quantum (the default) or classic"
+            }
+          }
         }
       }
     }
