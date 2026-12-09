@@ -27,6 +27,7 @@ import json
 import os
 import re
 import sys
+import urllib.error
 import urllib.request
 
 # the oldest Kubernetes minor each Gateway API minor's CRDs install on: they use CEL functions older
@@ -98,9 +99,19 @@ def k8s_versions(floor, images):
     for minor in range(floor, top):
         stable[minor] = newest_image(images, minor) or get(f"https://dl.k8s.io/release/stable-1.{minor}.txt").strip()
     stable[top] = newest
-    nxt = get("https://dl.k8s.io/release/latest.txt").strip()
-    key, pre = parse(nxt)
-    upcoming = nxt if pre in ("beta", "rc") and key[1] > top else None
+    # the next minor by number: latest.txt moves on to the minor after it as soon as that one's
+    # first alpha is tagged (v1.39.0-alpha.0 while 1.38 is at rc.0), which dropped the next
+    # minor's beta / rc from the matrix without a word
+    try:
+        nxt = get(f"https://dl.k8s.io/release/latest-1.{top + 1}.txt").strip()
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        nxt = None  # the next minor has no tag yet
+    upcoming = None
+    if nxt:
+        key, pre = parse(nxt)
+        upcoming = nxt if pre in ("beta", "rc") and key[1] == top + 1 else None
     return stable, top, upcoming
 
 
