@@ -1717,7 +1717,7 @@ mod tests {
 				"loadBalancerSourceRanges": ["203.0.113.0/24"], "labels": {"svc": "x"},
 				"annotations": {"metallb.universe.tf/address-pool": "edge"}
 			},
-			"rproxy": {"image": "example.com/rproxy:9", "logLevel": "debug", "performance": {"workers": 4}}
+			"rproxy": {"image": "example.com/rproxy:9", "logLevel": "debug", "performance": {"workers": 4}, "tlsClient": {"keyExchange": "Classic"}}
 		}))
 		.unwrap();
 		let m = Managed { replicas: 1, rproxy_image: "rproxy:1".into(), ..Default::default() };
@@ -1736,6 +1736,7 @@ mod tests {
 		let env: BTreeMap<String, String> =
 			rproxy.env.iter().flatten().map(|e| (e.name.clone(), e.value.clone().unwrap_or_default())).collect();
 		assert_eq!((env["RPROXY_LOG_LEVEL"].as_str(), env["RPROXY_WORKERS"].as_str()), ("debug", "4"));
+		assert_eq!(env["RPROXY_TLS_CLIENT_KEY_EXCHANGE"], "classic", "rproxy.tlsClient (#139), in rproxy's name");
 		assert_eq!(env["RPROXY_API_PORT"], "9443", "the controller's own settings stay");
 		let spread = pod.topology_spread_constraints.unwrap();
 		assert_eq!(spread.len(), 1, "the parameters' constraints replace the default");

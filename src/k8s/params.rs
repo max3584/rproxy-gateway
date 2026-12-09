@@ -244,10 +244,46 @@ pub struct RproxyParams {
 	/// Replaced as a whole when a Gateway's parameters set it.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub http: Option<HttpParams>,
+	/// rproxy's global.tls_client: the TLS where rproxy is the client (rproxy v0.4.25): the backends
+	/// of BackendTLSPolicies, TLSRoutes rproxy terminates and encrypts again, ACME, OIDC and the rest.
+	/// Passed as environment variables (read when rproxy starts: a change rolls the pods). Replaced
+	/// as a whole when a Gateway's parameters set it.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub tls_client: Option<TlsClientParams>,
 	/// More RPROXY_* environment variables of the rproxy container (Kubernetes EnvVars): only in
 	/// the GatewayClass's parameters; names the controller sets are refused.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub extra_env: Option<Vec<FreeForm>>,
+}
+
+/// rproxy's `global.tls_client` (rproxy-api docs/API.md, #439).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TlsClientParams {
+	/// The key exchange rproxy offers where it is the TLS client, unless a target sets its own
+	/// (a BackendTLSPolicy's option rproxy.max3584.net/key-exchange): PostQuantum (X25519MLKEM768
+	/// first, rproxy's default) or Classic (X25519, P-256, P-384 only: for old backends, load
+	/// balancers and TLS-inspecting boxes that fail on the bigger ClientHello).
+	/// RPROXY_TLS_CLIENT_KEY_EXCHANGE; an rproxy older than v0.4.25 ignores it.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub key_exchange: Option<KeyExchange>,
+}
+
+// rproxy's `key_exchange` (`post_quantum` / `classic`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub enum KeyExchange {
+	PostQuantum,
+	Classic,
+}
+
+impl KeyExchange {
+	/// rproxy's name.
+	pub fn as_str(self) -> &'static str {
+		match self {
+			KeyExchange::PostQuantum => "post_quantum",
+			KeyExchange::Classic => "classic",
+		}
+	}
 }
 
 /// rproxy's `global.http` (rproxy-api docs/API.md, `global.http.timeouts`): one process, so every
@@ -383,7 +419,7 @@ pub struct ParamsPolicy {
 	/// pod.labels, pod.annotations, pod.resources, pod.topologySpreadConstraints,
 	/// service.externalTrafficPolicy, service.loadBalancerSourceRanges, service.ipFamilyPolicy,
 	/// service.labels, service.annotations, rproxy.logLevel, rproxy.performance, rproxy.shutdown,
-	/// rproxy.http, ui).
+	/// rproxy.http, rproxy.tlsClient, ui).
 	/// Also: service.type, service.loadBalancerClass, pod.nodeSelector, pod.tolerations, pod.affinity,
 	/// pod.priorityClassName, proxyProtocol. rproxy.image, rproxy.extraEnv and policy cannot be listed.
 	#[serde(default, skip_serializing_if = "Option::is_none")]

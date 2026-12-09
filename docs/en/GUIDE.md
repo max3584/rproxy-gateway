@@ -1155,6 +1155,21 @@ spec:
 
 Check it in `Status.Ancestors` (status per Gateway) of `kubectl -n default describe backendtlspolicy secure-app`.
 
+**Leaving post-quantum key exchange out for old backends (rproxy-specific)**: from rproxy v0.4.25, TLS from rproxy to backends offers the post-quantum key exchange X25519MLKEM768 first, which makes the ClientHello about 1.2 KB bigger. Old devices, load balancers and TLS-inspecting boxes that cannot handle a big ClientHello may then fail to connect. To leave it out for one backend, put `rproxy.max3584.net/key-exchange: classic` in the BackendTLSPolicy's `options` (v0.4.26).
+
+```yaml
+spec:
+  targetRefs: [{group: "", kind: Service, name: legacy-app}]
+  validation: {hostname: legacy-app.default.svc, wellKnownCACertificates: System}
+  options:
+    rproxy.max3584.net/key-exchange: classic    # or post-quantum (rproxy's default)
+```
+
+- `options` holds implementation-specific settings of Gateway API (from Gateway API v1.2). Keys named for other implementations are not read.
+- The value is `classic` (X25519, P-256, P-384 only) or `post-quantum` (X25519MLKEM768 first). Another value, or another key starting with `rproxy.max3584.net/`, makes the policy `Accepted: False` (reason `Invalid`), and as without a usable CA, requests to that backend get a 500 (they are not sent with settings other than those written).
+- Whether it took effect shows in the policy's condition `rproxy.max3584.net/KeyExchange` (`True`, `Applied`; with an older rproxy `False`, `UnsupportedRproxy`, and rproxy's default is used).
+- To leave it out for every backend of a Gateway (and all TLS where rproxy is the client, such as ACME and OIDC), use RproxyGatewayParameters `rproxy.tlsClient.keyExchange: Classic` ([8.4](#84-rproxygatewayparameters)). A policy's `options` wins over it.
+
 ### 7.2 ClusterTrustBundle and client certificate validation
 
 This section covers ClusterTrustBundle, which shares CA certificates across the cluster, and asking clients for certificates (mTLS).
@@ -1679,6 +1694,7 @@ The main fields follow (all of them: 2.2 of [DESIGN-v0.4.x.md](DESIGN-v0.4.x.md)
 | `rproxy.performance` | rproxy's performance settings (number of workers and so on) | may |
 | `rproxy.shutdown` | `delay` and `drain` when stopping (meaning as for `managed.shutdown` in [1.3](#13-main-chart-values)) | may |
 | `rproxy.http` | Caps on HTTP connections with clients (`http2MaxStreams`, `timeouts`) | may |
+| `rproxy.tlsClient.keyExchange` | The key exchange of TLS where rproxy is the client (backends, ACME, OIDC and more): `PostQuantum` (rproxy's default) or `Classic` (leaves the post-quantum X25519MLKEM768 out; [7.1](#71-backendtlspolicy)). Takes effect from rproxy v0.4.25 | may |
 | `rproxy.image`, `rproxy.extraEnv` | The rproxy image and extra environment variables (`RPROXY_*`) | may not (class reference only) |
 | `proxyProtocol` | Reading the PROXY protocol header the load balancer in front adds ([PLATFORM.md](PLATFORM.md)) | may not (the class can open it) |
 
@@ -1832,6 +1848,7 @@ What happens with common changes.
 |---|---|
 | `RproxyGatewayParameters` (the pods' shape other than replicas), labels and annotations of `spec.infrastructure` | A rolling update of the pods (the mechanisms in 10.3 keep traffic flowing). A replicas change only adds or removes pods |
 | Values of `rproxy.http` | The pods are not replaced: rproxy reads its settings file again (the kubelet takes about a minute to update the file). Only setting it for the first time, or removing all of it, causes a rolling update |
+| Values of `rproxy.tlsClient` | A rolling update (rproxy reads them only when it starts) |
 | Changing `service.type` | The Service changes and the load balancer address changes |
 | Upgrading the controller (the rproxy or certsync image changes) | A rolling update of every managed Gateway |
 
@@ -2456,7 +2473,7 @@ What each condition and reason you see in `kubectl describe` and similar means, 
 |---|---|---|---|
 | RproxyPolicy | `Accepted: False` (`Invalid`, `TargetNotFound`) | A wrongly written duration, or the named listener does not exist | Fix the value or `sectionName` |
 | RproxyRule | `Accepted: False` (`Conflicted`, `Invalid`, `NotAllowed`) | A rule with the same key exists, rproxy refused it, or the class turned RproxyRules off | Change the port, read the message, check `policy.rproxyRules` |
-| BackendTLSPolicy | `Accepted: False` (`NoValidCACertificate`, `Conflicted`) | No usable CA, or an older policy exists for the same target | Fix the CA ConfigMap (`ca.crt`), or keep only one policy |
+| BackendTLSPolicy | `Accepted: False` (`NoValidCACertificate`, `Conflicted`, `Invalid`) | No usable CA, an older policy exists for the same target, or a wrong `rproxy.max3584.net/` key or value in `options` | Fix the CA ConfigMap (`ca.crt`), keep only one policy, or fix `options` ([7.1](#71-backendtlspolicy)) |
 
 **When the status looks fine but traffic does not**
 

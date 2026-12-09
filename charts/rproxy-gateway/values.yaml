@@ -151,6 +151,15 @@ fleet:
   # rproxy-api --check-config config.json (docs/DESIGN-v0.4.x.md 16.2). {}: rproxy's defaults (no
   # settings file). Managed Gateways: RproxyGatewayParameters rproxy.http (camelCase, checked by the controller)
   http: {}
+  # rproxy's global.tls_client on the fleet's pods, as rproxy writes it (rproxy-api docs/API.md
+  # "Key exchange", v0.4.25): the TLS where rproxy is the client (the backends of BackendTLSPolicies,
+  # TLSRoutes it terminates and encrypts again, ACME, OIDC...). {key_exchange: classic} leaves the
+  # post-quantum X25519MLKEM768 out of the ClientHello, for old backends, load balancers and
+  # TLS-inspecting boxes that fail on its bigger ClientHello; post_quantum is rproxy's default. Passed
+  # as RPROXY_TLS_CLIENT_KEY_EXCHANGE (read at the start: a change rolls the DaemonSet; an rproxy older
+  # than v0.4.25 ignores it). One backend only: the BackendTLSPolicy option
+  # rproxy.max3584.net/key-exchange. Managed Gateways: RproxyGatewayParameters rproxy.tlsClient
+  tlsClient: {}
 
 # what every backend the controller renders gets (the pods of the Services behind HTTPRoutes,
 # GRPCRoutes, TLSRoutes, TCPRoutes, UDPRoutes), unless an RproxyPolicy sets outlierDetection

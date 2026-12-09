@@ -1250,6 +1250,13 @@ spec:
 	assert!(route.get("upstream").is_none());
 	assert_eq!((route["remote_addr"].as_str(), route["remote_port"].as_u64()), (Some("127.0.0.1"), Some(1)), "{route}");
 
+	// the key exchange towards the backend (#139): on tls.routes[].upstream too
+	let p = plan(&yaml(
+		"{caCertificateRefs: [{group: \"\", kind: ConfigMap, name: ca}], hostname: abc.example.com}\n  options: {rproxy.max3584.net/key-exchange: classic}",
+	));
+	let route = &p.rules_json()[0]["tls"]["routes"][0];
+	assert_eq!(route["upstream"]["key_exchange"], "classic", "{route}");
+
 	// subjectAltNames are not checked for L4 backends: refused rather than half verified
 	let p = plan(&yaml(
 		"{caCertificateRefs: [{group: \"\", kind: ConfigMap, name: ca}], hostname: abc.example.com, subjectAltNames: [{type: Hostname, hostname: abc.example.com}]}",
@@ -2208,6 +2215,119 @@ spec:
 	let rpc = &http["services"]["grpc:default/rpc/r0"];
 	assert_eq!(rpc["protocol"], "h2", "{rpc}");
 	assert_eq!(rpc["servers"][0]["url"], "https://10.0.5.1:8443");
+}
+
+/// #139: a BackendTLSPolicy's `options` key `rproxy.max3584.net/key-exchange` becomes rproxy's `key_exchange`
+/// (rproxy's spelling) on the service's `tls`, only for an rproxy with `features.tls_key_exchange`; another
+/// key or value of ours makes the policy `Accepted: False` (`Invalid`, the backend answered with 500), keys
+/// of other implementations are left alone.
+#[test]
+fn backend_tls_key_exchange() {
+	let (ca, _) = crate::pem::tests::pair("ca");
+	let yaml = |options: &str| {
+		format!(
+			r#"{BASE}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {{name: ca, namespace: default}}
+data:
+  ca.crt: |
+{}
+---
+apiVersion: v1
+kind: Service
+metadata: {{name: secure, namespace: default}}
+spec: {{ports: [{{name: https, port: 443}}]}}
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata: {{name: secure-1, namespace: default, labels: {{kubernetes.io/service-name: secure}}}}
+addressType: IPv4
+ports: [{{name: https, port: 8443}}]
+endpoints: [{{addresses: [10.0.5.1]}}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata: {{name: btls, namespace: default}}
+spec:
+  targetRefs: [{{group: "", kind: Service, name: secure}}]
+  validation: {{caCertificateRefs: [{{group: "", kind: ConfigMap, name: ca}}], hostname: abc.example.com}}
+  options: {options}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {{name: gw, namespace: default}}
+spec:
+  gatewayClassName: rproxy
+  listeners: [{{name: http, port: 80, protocol: HTTP}}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {{name: tls, namespace: default}}
+spec:
+  parentRefs: [{{name: gw}}]
+  rules: [{{backendRefs: [{{name: secure, port: 443}}]}}]
+"#,
+			indent(&ca)
+		)
+	};
+	let tls = |p: &GatewayPlan| p.rules_json()[0]["http"]["services"]["default/tls/r0"]["tls"].clone();
+	let kx = |p: &GatewayPlan| p.backend_tls[0].conds.iter().find(|c| c.kind == backend_tls::KEY_EXCHANGE_CONDITION).cloned();
+	let served = |p: &GatewayPlan| {
+		let routes = p.rules_json()[0]["http"]["routes"].clone();
+		let r = routes.as_array().unwrap().iter().find(|r| r["name"] == "default/tls/r0/m0/h0").unwrap().clone();
+		r["middlewares"] != json!([http::RESPOND_500])
+	};
+
+	let p = plan(&yaml("{rproxy.max3584.net/key-exchange: classic}"));
+	assert_eq!(tls(&p)["key_exchange"], "classic", "{}", tls(&p));
+	assert_eq!(tls(&p)["server_name"], "abc.example.com");
+	assert!(cond(&p.backend_tls[0].conds, "Accepted").status);
+	let c = kx(&p).unwrap();
+	assert_eq!((c.status, c.reason.as_str()), (true, "Applied"));
+	assert!(served(&p));
+	let p = plan(&yaml("{rproxy.max3584.net/key-exchange: post-quantum}"));
+	assert_eq!(tls(&p)["key_exchange"], "post_quantum", "rproxy's spelling");
+
+	// no option, or only other implementations' keys: as before, no condition
+	for options in ["{}", "{example.com/min-version: '1.3'}"] {
+		let p = plan(&yaml(options));
+		assert!(tls(&p).get("key_exchange").is_none(), "{options}: {}", tls(&p));
+		assert!(cond(&p.backend_tls[0].conds, "Accepted").status, "{options}");
+		assert!(kx(&p).is_none(), "{options}");
+		assert!(served(&p), "{options}");
+	}
+
+	// our key with another value, or another key of ours: not accepted, nothing sent to the backend
+	for (options, says) in [
+		("{rproxy.max3584.net/key-exchange: hybrid}", "classic or post-quantum"),
+		("{rproxy.max3584.net/key-exchange: post_quantum}", "classic or post-quantum"),
+		("{rproxy.max3584.net/min-version: '1.3'}", "not an option of rproxy-gateway"),
+	] {
+		let p = plan(&yaml(options));
+		let a = cond(&p.backend_tls[0].conds, "Accepted");
+		assert_eq!((a.status, a.reason.as_str()), (false, "Invalid"), "{options}");
+		assert!(a.message.contains(says), "{options}: {}", a.message);
+		assert!(cond(&p.backend_tls[0].conds, "ResolvedRefs").status, "{options}: the references are fine");
+		assert!(!served(&p), "{options}: answered with 500");
+	}
+
+	// an rproxy without features.tls_key_exchange: not written (it would refuse the rule set), the policy says so
+	let w = world(&yaml("{rproxy.max3584.net/key-exchange: classic}"));
+	let old = render_gateway(
+		&w,
+		&w.gateways[0],
+		&Options { features: Features { tls_key_exchange: false, ..Default::default() }, ..Default::default() },
+	);
+	let t = old.rules_json()[0]["http"]["services"]["default/tls/r0"]["tls"].clone();
+	assert!(t.get("key_exchange").is_none(), "{t}");
+	assert_eq!(t["server_name"], "abc.example.com", "the rest of the policy stays");
+	assert!(cond(&old.backend_tls[0].conds, "Accepted").status, "still accepted");
+	let c = kx(&old).unwrap();
+	assert_eq!((c.status, c.reason.as_str()), (false, "UnsupportedRproxy"));
+	assert!(c.message.contains("tls_key_exchange"), "{}", c.message);
+	assert!(served(&old));
 }
 
 /// ClusterTrustBundles in `caCertificateRefs` (GEP-5075): by name, no ReferenceGrant, for

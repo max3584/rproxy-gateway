@@ -572,7 +572,7 @@ spec:
                       pod.labels, pod.annotations, pod.resources, pod.topologySpreadConstraints,
                       service.externalTrafficPolicy, service.loadBalancerSourceRanges, service.ipFamilyPolicy,
                       service.labels, service.annotations, rproxy.logLevel, rproxy.performance, rproxy.shutdown,
-                      rproxy.http, ui).
+                      rproxy.http, rproxy.tlsClient, ui).
                       Also: service.type, service.loadBalancerClass, pod.nodeSelector, pod.tolerations, pod.affinity,
                       pod.priorityClassName, proxyProtocol. rproxy.image, rproxy.extraEnv and policy cannot be listed.
                     items:
@@ -828,6 +828,28 @@ spec:
                         nullable: true
                         type: string
                       drain:
+                        nullable: true
+                        type: string
+                    type: object
+                  tlsClient:
+                    description: |-
+                      rproxy's global.tls_client: the TLS where rproxy is the client (rproxy v0.4.25): the backends
+                      of BackendTLSPolicies, TLSRoutes rproxy terminates and encrypts again, ACME, OIDC and the rest.
+                      Passed as environment variables (read when rproxy starts: a change rolls the pods). Replaced
+                      as a whole when a Gateway's parameters set it.
+                    nullable: true
+                    properties:
+                      keyExchange:
+                        description: |-
+                          The key exchange rproxy offers where it is the TLS client, unless a target sets its own
+                          (a BackendTLSPolicy's option rproxy.max3584.net/key-exchange): PostQuantum (X25519MLKEM768
+                          first, rproxy's default) or Classic (X25519, P-256, P-384 only: for old backends, load
+                          balancers and TLS-inspecting boxes that fail on the bigger ClientHello).
+                          RPROXY_TLS_CLIENT_KEY_EXCHANGE; an rproxy older than v0.4.25 ignores it.
+                        enum:
+                        - PostQuantum
+                        - Classic
+                        - null
                         nullable: true
                         type: string
                     type: object
@@ -1019,7 +1041,7 @@ spec:
                       pod.labels, pod.annotations, pod.resources, pod.topologySpreadConstraints,
                       service.externalTrafficPolicy, service.loadBalancerSourceRanges, service.ipFamilyPolicy,
                       service.labels, service.annotations, rproxy.logLevel, rproxy.performance, rproxy.shutdown,
-                      rproxy.http, ui).
+                      rproxy.http, rproxy.tlsClient, ui).
                       Also: service.type, service.loadBalancerClass, pod.nodeSelector, pod.tolerations, pod.affinity,
                       pod.priorityClassName, proxyProtocol. rproxy.image, rproxy.extraEnv and policy cannot be listed.
                     items:
@@ -1275,6 +1297,28 @@ spec:
                         nullable: true
                         type: string
                       drain:
+                        nullable: true
+                        type: string
+                    type: object
+                  tlsClient:
+                    description: |-
+                      rproxy's global.tls_client: the TLS where rproxy is the client (rproxy v0.4.25): the backends
+                      of BackendTLSPolicies, TLSRoutes rproxy terminates and encrypts again, ACME, OIDC and the rest.
+                      Passed as environment variables (read when rproxy starts: a change rolls the pods). Replaced
+                      as a whole when a Gateway's parameters set it.
+                    nullable: true
+                    properties:
+                      keyExchange:
+                        description: |-
+                          The key exchange rproxy offers where it is the TLS client, unless a target sets its own
+                          (a BackendTLSPolicy's option rproxy.max3584.net/key-exchange): PostQuantum (X25519MLKEM768
+                          first, rproxy's default) or Classic (X25519, P-256, P-384 only: for old backends, load
+                          balancers and TLS-inspecting boxes that fail on the bigger ClientHello).
+                          RPROXY_TLS_CLIENT_KEY_EXCHANGE; an rproxy older than v0.4.25 ignores it.
+                        enum:
+                        - PostQuantum
+                        - Classic
+                        - null
                         nullable: true
                         type: string
                     type: object

@@ -290,6 +290,8 @@ pub struct Features {
 	pub proxy_protocol_in: bool,
 	/// `idle_timeout` and `half_close_timeout` of L4 tcp rules (rproxy v0.4.20, `features.tcp_idle_timeout`).
 	pub tcp_idle_timeout: bool,
+	/// `key_exchange` of the TLS towards the backends (rproxy v0.4.25, `features.tls_key_exchange`).
+	pub tls_key_exchange: bool,
 }
 
 impl Default for Features {
@@ -326,6 +328,7 @@ impl Default for Features {
 			connect_timeout: true,
 			proxy_protocol_in: true,
 			tcp_idle_timeout: true,
+			tls_key_exchange: true,
 		}
 	}
 }
@@ -364,6 +367,7 @@ impl Features {
 			connect_timeout: c.feature("connect_timeout"),
 			proxy_protocol_in: c.feature("proxy_protocol_in"),
 			tcp_idle_timeout: c.feature("tcp_idle_timeout"),
+			tls_key_exchange: c.feature("tls_key_exchange"),
 		}
 	}
 
@@ -400,6 +404,7 @@ impl Features {
 			connect_timeout: self.connect_timeout && o.connect_timeout,
 			proxy_protocol_in: self.proxy_protocol_in && o.proxy_protocol_in,
 			tcp_idle_timeout: self.tcp_idle_timeout && o.tcp_idle_timeout,
+			tls_key_exchange: self.tls_key_exchange && o.tls_key_exchange,
 		}
 	}
 }

@@ -1422,3 +1422,155 @@ spec:
 	drop(rp);
 	let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A TLS backend that only reads the ClientHello rproxy sends it, and tells the length of its
+/// handshake message (then closes: rproxy answers 502).
+async fn client_hello_backend() -> (u16, tokio::sync::mpsc::UnboundedReceiver<usize>) {
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let port = listener.local_addr().unwrap().port();
+	let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+	tokio::spawn(async move {
+		loop {
+			let Ok((mut tcp, _)) = listener.accept().await else { continue };
+			let tx = tx.clone();
+			tokio::spawn(async move {
+				// a TLS record (type 22, handshake) holding the ClientHello (type 1) and its 24-bit length
+				let mut head = [0u8; 9];
+				if tcp.read_exact(&mut head).await.is_ok() && head[0] == 22 && head[5] == 1 {
+					let _ = tx.send(u32::from_be_bytes([0, head[6], head[7], head[8]]) as usize);
+				}
+			});
+		}
+	});
+	(port, rx)
+}
+
+/// #139: the key exchange rproxy offers its TLS backends. The process-wide one from the parameters'
+/// rproxy.tlsClient (RPROXY_TLS_CLIENT_KEY_EXCHANGE, as the controller puts it in the pod) and a
+/// BackendTLSPolicy's option rproxy.max3584.net/key-exchange, which wins for its backend: classic is a
+/// small ClientHello (an X25519 key share), post-quantum carries X25519MLKEM768's (about 1.2 KB more).
+#[tokio::test]
+async fn backend_tls_key_exchange_on_a_real_rproxy() {
+	let Some(bin) = rproxy_bin() else { return };
+	let dir = std::env::temp_dir().join(format!("rproxy-gateway-kx-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let (classic_port, mut classic_rx) = client_hello_backend().await;
+	let (pq_port, mut pq_rx) = client_hello_backend().await;
+	let [http_port, api] = free_ports();
+	let yaml = format!(
+		r#"
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata: {{name: rproxy}}
+spec:
+  controllerName: rproxy.max3584.net/gateway-controller
+  parametersRef: {{group: rproxy.max3584.net, kind: RproxyGatewayParameters, name: rproxy-default, namespace: rproxy-gateway-system}}
+---
+apiVersion: rproxy.max3584.net/v1beta1
+kind: RproxyGatewayParameters
+metadata: {{name: rproxy-default, namespace: rproxy-gateway-system}}
+spec:
+  rproxy: {{tlsClient: {{keyExchange: Classic}}}}
+---
+apiVersion: v1
+kind: Service
+metadata: {{name: old, namespace: default}}
+spec: {{ports: [{{name: https, port: 443}}]}}
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata: {{name: old-1, namespace: default, labels: {{kubernetes.io/service-name: old}}}}
+addressType: IPv4
+ports: [{{name: https, port: {classic_port}}}]
+endpoints: [{{addresses: [127.0.0.1]}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {{name: new, namespace: default}}
+spec: {{ports: [{{name: https, port: 443}}]}}
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata: {{name: new-1, namespace: default, labels: {{kubernetes.io/service-name: new}}}}
+addressType: IPv4
+ports: [{{name: https, port: {pq_port}}}]
+endpoints: [{{addresses: [127.0.0.1]}}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata: {{name: old, namespace: default}}
+spec:
+  targetRefs: [{{group: "", kind: Service, name: old}}]
+  validation: {{wellKnownCACertificates: System, hostname: old.example.com}}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata: {{name: new, namespace: default}}
+spec:
+  targetRefs: [{{group: "", kind: Service, name: new}}]
+  validation: {{wellKnownCACertificates: System, hostname: new.example.com}}
+  options: {{rproxy.max3584.net/key-exchange: post-quantum}}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {{name: gw, namespace: default, generation: 1}}
+spec:
+  gatewayClassName: rproxy
+  listeners: [{{name: http, port: {http_port}, protocol: HTTP}}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {{name: web, namespace: default}}
+spec:
+  parentRefs: [{{name: gw}}]
+  rules:
+    - matches: [{{path: {{type: PathPrefix, value: /old}}}}]
+      backendRefs: [{{name: old, port: 443}}]
+    - matches: [{{path: {{type: PathPrefix, value: /new}}}}]
+      backendRefs: [{{name: new, port: 443}}]
+"#
+	);
+	let mut world = World::default();
+	world.read_manifests(&yaml).unwrap();
+	// the pod's environment as the controller makes it from the parameters
+	let env: Vec<(String, String)> =
+		render::params::rproxy_env(&spec_with(&yaml, "", "")).into_iter().map(|e| (e.name, e.value.unwrap_or_default())).collect();
+	assert_eq!(env, [("RPROXY_TLS_CLIENT_KEY_EXCHANGE".to_string(), "classic".to_string())]);
+	let env: Vec<(&str, &Path)> = env.iter().map(|(k, v)| (k.as_str(), Path::new(v.as_str()))).collect();
+	let rp = Rproxy::start_env(&bin, &dir, api, rproxy_gateway::controller::bootstrap::FLEET_RULESETS, false, &env);
+	rp.wait().await;
+	let client = Client::new(None, TOKEN).unwrap();
+	let caps = client.capabilities(SocketAddr::from(([127, 0, 0, 1], api))).await.unwrap();
+	if !caps.feature("tls_key_exchange") {
+		eprintln!("rproxy {} has no tls_key_exchange (v0.4.25); skipped", caps.version);
+		drop(rp);
+		let _ = std::fs::remove_dir_all(&dir);
+		return;
+	}
+	let opts = render::Options { listen_addrs: vec!["127.0.0.1".into()], features: render::Features::of(&caps), ..Default::default() };
+	let plan = render::render_gateway(&world, &world.gateways[0], &opts);
+	for st in &plan.backend_tls {
+		assert!(st.conds.iter().any(|c| c.kind == "Accepted" && c.status), "{}: {:?}", st.name, st.conds);
+	}
+	let ep = Endpoint { pod: "rproxy".into(), uid: "1".into(), ip: "127.0.0.1".into(), api_port: api, ..Default::default() };
+	let mut applied = Applied::new();
+	let mut caps_cache = HashMap::new();
+	let (r, _) = sync_pod(&client, &ep, &plan, &mut applied, &mut caps_cache).await;
+	let PodSync::Synced(views, _) = r else { panic!("{r:?}\nrules: {}", serde_json::to_string_pretty(&plan.rules_json()).unwrap()) };
+	for v in &views {
+		assert_eq!(v.state, "running", "{} {:?}", v.key(), v.error);
+	}
+	let hello = |rx: &mut tokio::sync::mpsc::UnboundedReceiver<usize>| {
+		let got = rx.try_recv();
+		got.unwrap_or_else(|e| panic!("no ClientHello: {e}"))
+	};
+	let _ = get(http_port, "any", "/old").await;
+	let _ = get(http_port, "any", "/new").await;
+	tokio::time::sleep(Duration::from_millis(200)).await;
+	let (old, new) = (hello(&mut classic_rx), hello(&mut pq_rx));
+	assert!(old < 600, "the process-wide classic (rproxy.tlsClient): a ClientHello of {old} bytes");
+	assert!(new > 1100, "the policy's post-quantum wins over the process-wide one: a ClientHello of {new} bytes");
+	drop(rp);
+	let _ = std::fs::remove_dir_all(&dir);
+}
