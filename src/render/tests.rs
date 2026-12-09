@@ -2330,6 +2330,46 @@ spec:
 	assert!(served(&old));
 }
 
+/// `wellKnownCACertificates: System` (the field's name has `CA` in capitals): rproxy's default roots, no
+/// CA file; another value is no CA.
+#[test]
+fn backend_tls_well_known_ca_certificates() {
+	let yaml = |validation: &str| {
+		format!(
+			r#"{BASE}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata: {{name: btls, namespace: default}}
+spec:
+  targetRefs: [{{group: "", kind: Service, name: web}}]
+  validation: {validation}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {{name: gw, namespace: default}}
+spec:
+  gatewayClassName: rproxy
+  listeners: [{{name: http, port: 80, protocol: HTTP}}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {{name: r, namespace: default}}
+spec:
+  parentRefs: [{{name: gw}}]
+  rules: [{{backendRefs: [{{name: web, port: 80}}]}}]
+"#
+		)
+	};
+	let p = plan(&yaml("{wellKnownCACertificates: System, hostname: web.example.com}"));
+	assert!(cond(&p.backend_tls[0].conds, "Accepted").status, "{:?}", p.backend_tls[0].conds);
+	let tls = &p.rules_json()[0]["http"]["services"]["default/r/r0"]["tls"];
+	assert_eq!(tls["server_name"], "web.example.com", "{tls}");
+	assert!(tls.get("ca_file").is_none(), "rproxy's default roots: {tls}");
+	let p = plan(&yaml("{wellKnownCACertificates: Other, hostname: web.example.com}"));
+	assert_eq!(cond(&p.backend_tls[0].conds, "Accepted").reason, "NoValidCACertificate");
+}
+
 /// ClusterTrustBundles in `caCertificateRefs` (GEP-5075): by name, no ReferenceGrant, for
 /// BackendTLSPolicy and the Gateway's client certificate validation; missing or not PEM:
 /// `InvalidCACertificateRef`; the API not served: an unknown kind.

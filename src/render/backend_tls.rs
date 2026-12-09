@@ -89,7 +89,8 @@ pub struct TargetRef {
 pub struct Validation {
 	#[serde(default)]
 	pub ca_certificate_refs: Vec<crate::k8s::gateway::LocalObjectReference>,
-	#[serde(default)]
+	/// `CA` in capitals: camelCase would read `wellKnownCaCertificates`, which nobody writes.
+	#[serde(default, rename = "wellKnownCACertificates")]
 	pub well_known_ca_certificates: Option<String>,
 	#[serde(default)]
 	pub hostname: String,
