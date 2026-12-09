@@ -2313,6 +2313,17 @@ spec:
 		assert!(!served(&p), "{options}: answered with 500");
 	}
 
+	// a newer policy with the same target is Conflicted: it sets nothing, so no KeyExchange condition (#140)
+	let p = plan(&format!(
+		"{}\n---\napiVersion: gateway.networking.k8s.io/v1\nkind: BackendTLSPolicy\nmetadata: {{name: newer, namespace: default, creationTimestamp: \"2026-01-02T00:00:00Z\"}}\nspec:\n  targetRefs: [{{group: \"\", kind: Service, name: secure}}]\n  validation: {{wellKnownCACertificates: System, hostname: other.example.com}}\n  options: {{rproxy.max3584.net/key-exchange: classic}}\n",
+		yaml("{rproxy.max3584.net/key-exchange: post-quantum}")
+	));
+	let st = |n: &str| p.backend_tls.iter().find(|s| s.name == n).unwrap().conds.clone();
+	assert_eq!(cond(&st("newer"), "Accepted").reason, "Conflicted");
+	assert!(st("newer").iter().all(|c| c.kind != backend_tls::KEY_EXCHANGE_CONDITION), "{:?}", st("newer"));
+	assert!(cond(&st("btls"), backend_tls::KEY_EXCHANGE_CONDITION).status);
+	assert_eq!(tls(&p)["key_exchange"], "post_quantum", "the older policy's");
+
 	// an rproxy without features.tls_key_exchange: not written (it would refuse the rule set), the policy says so
 	let w = world(&yaml("{rproxy.max3584.net/key-exchange: classic}"));
 	let old = render_gateway(
@@ -2366,8 +2377,18 @@ spec:
 	let tls = &p.rules_json()[0]["http"]["services"]["default/r/r0"]["tls"];
 	assert_eq!(tls["server_name"], "web.example.com", "{tls}");
 	assert!(tls.get("ca_file").is_none(), "rproxy's default roots: {tls}");
+	// an unknown set: Accepted: False, Invalid (the Gateway API's MUST); no reference was given, so ResolvedRefs stays
 	let p = plan(&yaml("{wellKnownCACertificates: Other, hostname: web.example.com}"));
+	let a = cond(&p.backend_tls[0].conds, "Accepted");
+	assert_eq!((a.status, a.reason.as_str()), (false, "Invalid"), "{a:?}");
+	assert!(a.message.contains("wellKnownCACertificates"), "{}", a.message);
+	assert!(cond(&p.backend_tls[0].conds, "ResolvedRefs").status, "{:?}", p.backend_tls[0].conds);
+	let routes = p.rules_json()[0]["http"]["routes"].clone();
+	assert!(routes.as_array().unwrap().iter().all(|r| r["middlewares"] == json!([http::RESPOND_500])), "nothing sent: {routes}");
+	// neither a reference nor a set: no CA (as before)
+	let p = plan(&yaml("{hostname: web.example.com}"));
 	assert_eq!(cond(&p.backend_tls[0].conds, "Accepted").reason, "NoValidCACertificate");
+	assert_eq!(cond(&p.backend_tls[0].conds, "ResolvedRefs").reason, "InvalidCACertificateRef");
 }
 
 /// ClusterTrustBundles in `caCertificateRefs` (GEP-5075): by name, no ReferenceGrant, for

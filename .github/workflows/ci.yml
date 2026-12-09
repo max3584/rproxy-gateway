@@ -87,6 +87,12 @@ jobs:
           if helm template t charts/rproxy-gateway --set fleet.enabled=true | grep -q RPROXY_TLS_CLIENT_KEY_EXCHANGE; then
             echo "fleet.tlsClient {} should set no key exchange"; exit 1
           fi
+          # fleet.tlsClient: null (a values file clearing it) is the same as {}
+          printf 'fleet:\n  enabled: true\n  tlsClient: null\n' > "$RUNNER_TEMP/kx-null.yaml"
+          if helm template t charts/rproxy-gateway -f "$RUNNER_TEMP/kx-null.yaml" | grep -q RPROXY_TLS_CLIENT_KEY_EXCHANGE; then
+            echo "fleet.tlsClient null should set no key exchange"; exit 1
+          fi
+          helm template t charts/rproxy-gateway -f "$RUNNER_TEMP/kx-null.yaml" > /dev/null
           for bad in "fleet.tlsClient.key_exchange=Classic" "fleet.tlsClient.keyExchange=classic"; do
             if helm template t charts/rproxy-gateway --set fleet.enabled=true --set "$bad" > /dev/null 2>&1; then
               echo "fleet.tlsClient: $bad should be refused"; exit 1

@@ -161,14 +161,14 @@ pub fn index(world: &World, client: Option<&(String, String)>, files: &mut BTree
 		let key = (ns.clone(), p.metadata.name.clone().unwrap_or_default());
 		let (mut tls, resolved) = settings(world, &ns, &p.spec.validation, client, files, opts);
 		let mut extra = vec![];
-		let invalid = match options(&p.spec.options) {
-			Err(e) => Some(e),
+		let invalid = match (well_known(&p.spec.validation), options(&p.spec.options)) {
+			(Err(e), _) | (_, Err(e)) => Some(e),
 			// a policy without a usable CA: nothing is sent, nothing to say about the key exchange
-			Ok(Some(kx)) if matches!(tls, Tls::Use(_)) => {
+			(_, Ok(Some(kx))) if matches!(tls, Tls::Use(_)) => {
 				extra.push(key_exchange(&mut tls, kx, opts.features.tls_key_exchange));
 				None
 			}
-			Ok(_) => None,
+			_ => None,
 		};
 		if invalid.is_some() {
 			tls = Tls::Invalid;
@@ -191,10 +191,22 @@ pub fn index(world: &World, client: Option<&(String, String)>, files: &mut BTree
 			(Tls::Use(_), false) => Cond::ok("Accepted", "Accepted"),
 		});
 		conds.push(resolved);
-		conds.extend(extra);
+		// only for a policy that is used: a conflicted one sets nothing
+		if !conflicted {
+			conds.extend(extra);
+		}
 		out.states.insert(key.clone(), PolicyState { key, generation: p.metadata.generation.unwrap_or(0), conds });
 	}
 	out
+}
+
+/// `wellKnownCACertificates`: empty or `System`; another value makes the policy `Accepted: False`
+/// (`Invalid`; the Gateway API's type says MUST).
+fn well_known(v: &Validation) -> Result<(), String> {
+	match v.well_known_ca_certificates.as_deref() {
+		None | Some("" | "System") => Ok(()),
+		Some(w) => Err(format!("validation.wellKnownCACertificates: {w:?}: only System is supported")),
+	}
 }
 
 /// Puts `key_exchange` on a usable policy's `tls` when the Gateway's rproxy takes it (`have`); the
@@ -274,7 +286,9 @@ fn settings(
 	}
 	let system = v.well_known_ca_certificates.as_deref() == Some("System");
 	if bundle.is_empty() && !system {
-		if resolved.status {
+		// no reference and no CA: ResolvedRefs says so, unless wellKnownCACertificates names an unknown set
+		// (that is `Accepted: False`, `Invalid`, not a reference)
+		if resolved.status && v.well_known_ca_certificates.as_deref().unwrap_or_default().is_empty() {
 			resolved = Cond::new("ResolvedRefs", false, "InvalidCACertificateRef", "no CA certificate");
 		}
 		return (Tls::Invalid, resolved);

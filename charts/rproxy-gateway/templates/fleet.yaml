@@ -73,7 +73,7 @@ spec:
             # fleet.http: rproxy reads its settings file again when it changes
             - {name: RPROXY_CONFIG, value: /etc/rproxy-gateway/config/config.json}
             {{- end }}
-            {{- with .Values.fleet.tlsClient.key_exchange }}
+            {{- with (.Values.fleet.tlsClient | default dict).key_exchange }}
             # fleet.tlsClient: the key exchange where rproxy is the TLS client (rproxy v0.4.25, read at the start)
             - {name: RPROXY_TLS_CLIENT_KEY_EXCHANGE, value: {{ . | quote }}}
             {{- end }}
