@@ -15,7 +15,7 @@ English: [en/GUIDE.md](en/GUIDE.md)
 
 例の中の名前（`app.example.com`、namespace `default`、Service `app`）とアドレス（`192.0.2.0/24`・`203.0.113.0/24`）は、文書のために予約された値です。実際に使うときは自分の環境のものに置き換えてください。
 
-例はこの版（v0.4.28、同梱の rproxy は v0.5.2）で確かめています。YAML はすべて CRD のスキーマに照らして確かめ、`rproxy-gateway render`（[15.3](#153-クラスタなしで確かめる)）で rproxy のルールに変換できることも確かめています。
+例はこの版（v0.4.29、同梱の rproxy は v0.5.3）で確かめています。YAML はすべて CRD のスキーマに照らして確かめ、`rproxy-gateway render`（[15.3](#153-クラスタなしで確かめる)）で rproxy のルールに変換できることも確かめています。
 
 ## 目次
 
@@ -1279,7 +1279,7 @@ rproxy で使えるものと決まりは次のとおりです（**rproxy 固有*
 - RproxyMiddleware のうち、次のものは使えません。`retry`・`mirror`・`replace_host` は、rproxy の `pre_routing` が受け付けません。サービスを名指す設定（`forward_auth` の `service` など）は、名指せる先がルートのルールだけで、リスナーにはありません（認証は `ExternalAuth` か `forward_auth` の `address` を使います）。Host を変える `headers` は、変えた後でリスナーを選び直すことはしないので断ります。
 - rproxy では同じポートのリスナーが 1 つのルールになるので、フィルタはそのポートのすべてのリスナーで同じにしてください。そろっていないと、フィルタを持つリスナーが `Accepted: False`（reason `UnsupportedValue`）になります。
 - 参照が解決しない（Service や RproxyMiddleware がない）ときは、リスナーが `ResolvedRefs: False`（reason `InvalidListenerFilterRef`）になり、そのフィルタのところで 500 を返します。認証を飛ばして通すことはしません。
-- Gateway の rproxy の Pod がすべて `pre_routing` に対応していると答えるまで、リスナーは `Accepted: False`（reason `UnsupportedValue`、message「not known (yet)」）です。同梱の rproxy v0.5.2 は対応しているので、ふつうは Pod が起動すれば受け付けられます。
+- Gateway の rproxy の Pod がすべて `pre_routing` に対応していると答えるまで、リスナーは `Accepted: False`（reason `UnsupportedValue`、message「not known (yet)」）です。同梱の rproxy v0.5.3 は対応しているので、ふつうは Pod が起動すれば受け付けられます。
 - 詳しくは [DESIGN-v0.4.x.md](DESIGN-v0.4.x.md) の 17. にあります。
 
 ### 7.4 アドレスの到達範囲
@@ -1594,8 +1594,9 @@ spec:
 - ルールの待ち受けのポートは、managed の Service にも自動で足されます（ポートの範囲は 100 ポートまで）。
 - ほかの namespace の Gateway に足すには、その Gateway の namespace に ReferenceGrant（`from` は `group: rproxy.max3584.net, kind: RproxyRule`、`to` は `kind: Gateway`）が要ります。
 - 同じキー（プロトコル・アドレス・ポート）のルールがすでに Gateway にあると、`Accepted: False`（reason `Conflicted`）になります。rproxy がルールを断ると `Accepted: False`（reason `Invalid`）になり、そのときもほかのルールは動きます。
-- `rule` の中で省いた項目は、同梱の rproxy の版の既定に従います。たとえば udp のルールの `tls.mode: terminate`（DTLS の終端）は、同梱の rproxy v0.5.0（rproxy-gateway v0.4.27）から DTLS 1.3 の実装 dtls13 で動きます（DTLS 1.2 も受け、鍵交換は耐量子の X25519MLKEM768 を先に出し、cookie をいつも求めます）。前の webrtc-rs の DTLS 1.2 のままにするには、`tls` に `dtls_engine: webrtc` を書きます。rproxy v0.4.x（rproxy-gateway v0.4.26 まで）はこの項目を知らずにルールを断る（`Invalid`）ので、Pod が入れ替わった後に書き、v0.4.26 以前に戻す前に外してください。違いは rproxy-api の [docs/API.md](https://github.com/max3584/rproxy-api/blob/v0.5.0/docs/API.md) の「DTLS の実装（`dtls_engine`）」にあります。
-- 転送先へ DTLS で再暗号化する udp の終端のルール（`tls.upstream.tls: true`）では、同梱の rproxy v0.5.2（rproxy-gateway v0.4.28）から、転送先への DTLS にも dtls13 を選べます（`tls.upstream.dtls_engine: dtls13`。オプトインで、省くと今までどおり `webrtc`）。DTLS 1.3 と 1.2 を両方出し、鍵交換は X25519MLKEM768 を先に出します（`upstream.key_exchange: classic` で外せます）。終端の実装（`tls.dtls_engine`）とは別の項目で、どう組み合わせても使えます。rproxy v0.5.1 以前（rproxy-gateway v0.4.27 まで）はこの項目を知らずにルールを断る（`Invalid`）ので、Pod が入れ替わった後に書き、v0.4.27 以前に戻す前に外してください。詳しくは rproxy-api の [docs/API.md](https://github.com/max3584/rproxy-api/blob/v0.5.2/docs/API.md) の「転送先への DTLS の実装（`upstream.dtls_engine`、v0.5.2）」にあります。
+- `rule` の中で省いた項目は、同梱の rproxy の版の既定に従います。たとえば udp のルールの `tls.mode: terminate`（DTLS の終端）は、同梱の rproxy v0.5.0（rproxy-gateway v0.4.27）から DTLS 1.3 の実装 dtls13 で動きます（DTLS 1.2 も受け、鍵交換は耐量子の X25519MLKEM768 を先に出し、cookie をいつも求めます）。同梱の rproxy v0.5.3（rproxy-gateway v0.4.29）から DTLS の実装は dtls13 だけになり、`tls.dtls_engine: webrtc` は誤りにはならず dtls13 で動きます（非推奨で、rproxy のログに `rule.deprecated` が出ます。消すか `dtls13` にしてください）。違いは rproxy-api の [docs/API.md](https://github.com/max3584/rproxy-api/blob/v0.5.0/docs/API.md) の「DTLS の実装（`dtls_engine`）」にあります。
+- 転送先へ DTLS で再暗号化する udp の終端のルール（`tls.upstream.tls: true`）では、同梱の rproxy v0.5.2（rproxy-gateway v0.4.28）から、転送先への DTLS にも dtls13 を選べます（`tls.upstream.dtls_engine: dtls13`）。同梱の rproxy v0.5.3（rproxy-gateway v0.4.29）からは省いても dtls13 で、`webrtc` は非推奨（dtls13 で動きます）です。DTLS 1.3 と 1.2 を両方出し、鍵交換は X25519MLKEM768 を先に出します（`upstream.key_exchange: classic` で外せます）。終端の実装（`tls.dtls_engine`）とは別の項目で、どう組み合わせても使えます。rproxy v0.5.1 以前（rproxy-gateway v0.4.27 まで）はこの項目を知らずにルールを断る（`Invalid`）ので、Pod が入れ替わった後に書き、v0.4.27 以前に戻す前に外してください。詳しくは rproxy-api の [docs/API.md](https://github.com/max3584/rproxy-api/blob/v0.5.2/docs/API.md) の「転送先への DTLS の実装（`upstream.dtls_engine`、v0.5.2）」にあります。
+- **同梱の rproxy v0.5.3（rproxy-gateway v0.4.29）で、DTLS は RSA の証明書と CBC の暗号スイートの相手とつながらなくなります**。RproxyRule に書いた udp の `terminate` のルールで、転送先へ DTLS で再暗号化する先（`tls.upstream.tls: true`）や、`dtls_engine: webrtc` のルールに来るクライアントが RSA の証明書・CBC だけだと、Pod が入れ替わった後にハンドシェイクが毎回失敗します（ルールは `Accepted: True` のままです）。相手の証明書を ECDSA P-256・P-384・Ed25519 にし、AES-GCM・ChaCha20-Poly1305 のスイートを有効にしてから上げてください。keyUsage に `digitalSignature` のない証明書も誤りになります。Gateway API から作るルールは DTLS の終端を使わないので当たりません。詳しくは rproxy-api の [v0.5.3 のリリースノート](https://github.com/max3584/rproxy-api/releases/tag/v0.5.3)と [docs/API.md](https://github.com/max3584/rproxy-api/blob/v0.5.3/docs/API.md) の「webrtc の実装を外した（v0.5.3）」にあります。
 
 **信頼についての注意**：RproxyRule は、テナントの制限（[SECURITY.md](SECURITY.md)）の外にあります。どんな宛先へのルールでも書けてしまいます。RproxyRule を書ける人を、Gateway の持ち主と同じくらい信頼できないなら、GatewayClass の parameters の `policy.rproxyRules: false` で使えなくしてください。fleet では、既定で RproxyRule を読みません（chart の `fleet.rproxyRules`）。
 
@@ -2047,9 +2048,9 @@ rproxy-gateway を新しい版に上げる手順です。Helm は chart を上�
 
 ```bash
 # 1. rproxy の CRD を先に当てる（helm upgrade は CRD を更新しない）
-kubectl apply --server-side -f https://github.com/max3584/rproxy-gateway/releases/download/v0.4.28/rproxy.max3584.net.yaml
+kubectl apply --server-side -f https://github.com/max3584/rproxy-gateway/releases/download/v0.4.29/rproxy.max3584.net.yaml
 # 2. chart を上げる
-helm upgrade rproxy-gateway oci://ghcr.io/max3584/charts/rproxy-gateway --version 0.4.28 \
+helm upgrade rproxy-gateway oci://ghcr.io/max3584/charts/rproxy-gateway --version 0.4.29 \
   -n rproxy-gateway-system -f values.yaml
 # 3. 確かめる
 kubectl -n rproxy-gateway-system rollout status deploy/rproxy-gateway
@@ -2058,7 +2059,7 @@ kubectl get gateway -A
 
 更新で起きることと、気をつけることは次のとおりです。
 
-- chart の版ごとに、同梱の rproxy の版が決まっています（chart の `rproxy.image.tag`。chart 0.4.28 なら rproxy 0.5.2）。rproxy のイメージ（とコントローラのイメージに入っている certsync）が変わると、managed のすべての Gateway の Pod が rolling update で入れ替わります（10.3）。rproxy-gateway は rproxy の動いたままの引き継ぎ（handoff）を使わず、いつも Pod を作り直すので、rproxy のマイナーが変わるとき（v0.4.x から v0.5.0）も入れ替わり方は同じです。replicas が 2 以上なら、途切れはふつう 1 秒ほどまでです（[README](../README.md) の「可用性」）。fleet では DaemonSet が入れ替わります。
+- chart の版ごとに、同梱の rproxy の版が決まっています（chart の `rproxy.image.tag`。chart 0.4.29 なら rproxy 0.5.3）。rproxy のイメージ（とコントローラのイメージに入っている certsync）が変わると、managed のすべての Gateway の Pod が rolling update で入れ替わります（10.3）。rproxy-gateway は rproxy の動いたままの引き継ぎ（handoff）を使わず、いつも Pod を作り直すので、rproxy のマイナーが変わるとき（v0.4.x から v0.5.0）も入れ替わり方は同じです。replicas が 2 以上なら、途切れはふつう 1 秒ほどまでです（[README](../README.md) の「可用性」）。fleet では DaemonSet が入れ替わります。
 - 版ごとの変更は、GitHub の Releases のリリースノートで確かめてください。v0.4.x の間は、今の値や Gateway を壊す変更はしません（[DESIGN-v0.4.x.md](DESIGN-v0.4.x.md) の 1.）。
 - Kustomize や `install.yaml` で入れたときは、新しい版の `install.yaml` を `kubectl apply --server-side` します（CRD も含まれています）。
 - Gateway API の CRD を上げるときは、新しい版の `standard-install.yaml`（か experimental）を `kubectl apply --server-side` します。コントローラは新しい種類を 30 秒ごとに探すので、コントローラの再起動は要りません。Kubernetes の版との組み合わせは [README](../README.md) の「対応する版」で確かめてください。
@@ -2520,7 +2521,7 @@ kubectl -n rproxy-gateway-system logs $LEADER --since=1h \
 `rproxy-gateway render` を使うと、マニフェストのファイルから、rproxy のルールセットと状態を描けます。クラスタも rproxy も要らないので、当てる前に YAML を確かめたいときや、変換の結果を見たいときに使います。GatewayClass・Service・EndpointSlice も同じファイルに入れてください。
 
 ```bash
-docker run --rm -v $PWD:/w ghcr.io/max3584/rproxy-gateway:0.4.28 render -f /w/manifests.yaml
+docker run --rm -v $PWD:/w ghcr.io/max3584/rproxy-gateway:0.4.29 render -f /w/manifests.yaml
 ```
 
 出力の `listeners`・`routes` の `conditions` には、クラスタで出るのと同じ reason が出ます。ただし、rproxy の Pod に聞いて決める項目（たとえばリスナーのフィルタ）は、「not known (yet)」になります。

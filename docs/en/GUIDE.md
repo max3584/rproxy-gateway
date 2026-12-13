@@ -15,7 +15,7 @@ Related documents:
 
 The names in the examples (`app.example.com`, the `default` namespace, the Service `app`) and the addresses (`192.0.2.0/24`, `203.0.113.0/24`) are reserved for documentation. Replace them with your own.
 
-The examples were checked with this version (v0.4.28, with the bundled rproxy v0.5.2). Every YAML was checked against the CRD schemas, and its conversion into rproxy rules was checked with `rproxy-gateway render` ([15.3](#153-checking-without-a-cluster)).
+The examples were checked with this version (v0.4.29, with the bundled rproxy v0.5.3). Every YAML was checked against the CRD schemas, and its conversion into rproxy rules was checked with `rproxy-gateway render` ([15.3](#153-checking-without-a-cluster)).
 
 ## Contents
 
@@ -1279,7 +1279,7 @@ What rproxy supports, and its rules (**rproxy-specific**):
 - These RproxyMiddleware settings cannot be used: `retry`, `mirror` and `replace_host`, which rproxy's `pre_routing` does not accept; settings that name a service (such as `forward_auth`'s `service`), because only a route's rules can be named and a listener has none (for authentication use `ExternalAuth` or `forward_auth`'s `address`); and `headers` that change Host, refused because the listener is not chosen again after such a change.
 - In rproxy, the listeners on one port form a single rule, so give every listener on a port the same filters. If they differ, the listeners with filters become `Accepted: False` (reason `UnsupportedValue`).
 - If a reference does not resolve (the Service or RproxyMiddleware is missing), the listener becomes `ResolvedRefs: False` (reason `InvalidListenerFilterRef`) and answers 500 at that filter. It never skips authentication and lets the request through.
-- Until all of the Gateway's rproxy pods report that they support `pre_routing`, the listener is `Accepted: False` (reason `UnsupportedValue`, message "not known (yet)"). The bundled rproxy v0.5.2 supports it, so normally the listener is accepted once the pods start.
+- Until all of the Gateway's rproxy pods report that they support `pre_routing`, the listener is `Accepted: False` (reason `UnsupportedValue`, message "not known (yet)"). The bundled rproxy v0.5.3 supports it, so normally the listener is accepted once the pods start.
 - Details: 17. of [DESIGN-v0.4.x.md](DESIGN-v0.4.x.md).
 
 ### 7.4 Address routability
@@ -1594,8 +1594,9 @@ spec:
 - The rule's listening port is added to the managed Service automatically (port ranges up to 100 ports).
 - To add a rule to a Gateway in another namespace, that Gateway's namespace needs a ReferenceGrant (`from` `group: rproxy.max3584.net, kind: RproxyRule`, `to` `kind: Gateway`).
 - If the Gateway already has a rule with the same key (protocol, address, port), it becomes `Accepted: False` (reason `Conflicted`). If rproxy refuses the rule, it becomes `Accepted: False` (reason `Invalid`); the other rules keep working.
-- Fields left out of `rule` take the defaults of the bundled rproxy version. For example, `tls.mode: terminate` on a udp rule (DTLS termination) runs on dtls13, a DTLS 1.3 implementation, from the bundled rproxy v0.5.0 (rproxy-gateway v0.4.27): it also takes DTLS 1.2, offers the post-quantum X25519MLKEM768 key exchange first and always asks for a cookie. To keep the previous webrtc-rs DTLS 1.2, write `dtls_engine: webrtc` in `tls`. rproxy v0.4.x (rproxy-gateway up to v0.4.26) does not know the field and refuses the rule (`Invalid`), so write it after the pods have rolled, and remove it before going back to v0.4.26 or older. The differences are in "The DTLS implementation (`dtls_engine`)" in rproxy-api's [docs/en/API.md](https://github.com/max3584/rproxy-api/blob/v0.5.0/docs/en/API.md).
-- On udp termination rules that re-encrypt towards the backend with DTLS (`tls.upstream.tls: true`), the DTLS towards the backend can also use dtls13 from the bundled rproxy v0.5.2 (rproxy-gateway v0.4.28): `tls.upstream.dtls_engine: dtls13` (opt-in; left out, it stays `webrtc` as before). It offers both DTLS 1.3 and 1.2, and the key exchange offers X25519MLKEM768 first (`upstream.key_exchange: classic` turns it off). It is a separate setting from the termination engine (`tls.dtls_engine`), and any combination works. rproxy v0.5.1 or earlier (rproxy-gateway up to v0.4.27) does not know the field and refuses the rule (`Invalid`), so write it after the pods have rolled, and remove it before going back to v0.4.27 or older. Details are in "The DTLS implementation towards the backend (`upstream.dtls_engine`, v0.5.2)" in rproxy-api's [docs/en/API.md](https://github.com/max3584/rproxy-api/blob/v0.5.2/docs/en/API.md).
+- Fields left out of `rule` take the defaults of the bundled rproxy version. For example, `tls.mode: terminate` on a udp rule (DTLS termination) runs on dtls13, a DTLS 1.3 implementation, from the bundled rproxy v0.5.0 (rproxy-gateway v0.4.27): it also takes DTLS 1.2, offers the post-quantum X25519MLKEM768 key exchange first and always asks for a cookie. From the bundled rproxy v0.5.3 (rproxy-gateway v0.4.29), dtls13 is the only DTLS implementation: `tls.dtls_engine: webrtc` is no error and runs dtls13 (it is deprecated, and rproxy logs `rule.deprecated`; remove it or write `dtls13`). The differences are in "The DTLS implementation (`dtls_engine`)" in rproxy-api's [docs/en/API.md](https://github.com/max3584/rproxy-api/blob/v0.5.0/docs/en/API.md).
+- On udp termination rules that re-encrypt towards the backend with DTLS (`tls.upstream.tls: true`), the DTLS towards the backend can also use dtls13 from the bundled rproxy v0.5.2 (rproxy-gateway v0.4.28): `tls.upstream.dtls_engine: dtls13`. From the bundled rproxy v0.5.3 (rproxy-gateway v0.4.29) it is dtls13 when left out too, and `webrtc` is deprecated (it runs dtls13). It offers both DTLS 1.3 and 1.2, and the key exchange offers X25519MLKEM768 first (`upstream.key_exchange: classic` turns it off). It is a separate setting from the termination engine (`tls.dtls_engine`), and any combination works. rproxy v0.5.1 or earlier (rproxy-gateway up to v0.4.27) does not know the field and refuses the rule (`Invalid`), so write it after the pods have rolled, and remove it before going back to v0.4.27 or older. Details are in "The DTLS implementation towards the backend (`upstream.dtls_engine`, v0.5.2)" in rproxy-api's [docs/en/API.md](https://github.com/max3584/rproxy-api/blob/v0.5.2/docs/en/API.md).
+- **With the bundled rproxy v0.5.3 (rproxy-gateway v0.4.29), DTLS no longer connects with peers that have RSA certificates or CBC cipher suites only.** On udp `terminate` rules written as RproxyRule, a backend re-encrypted with DTLS (`tls.upstream.tls: true`), or a client of a `dtls_engine: webrtc` rule, that has only an RSA certificate or CBC suites fails every handshake once the pods have rolled (the rule stays `Accepted: True`). Give the peer an ECDSA P-256, P-384 or Ed25519 certificate and enable AES-GCM or ChaCha20-Poly1305 suites before upgrading. A certificate whose keyUsage lacks `digitalSignature` is an error too. Rules made from Gateway API do not use DTLS termination and are not affected. Details are in rproxy-api's [v0.5.3 release notes](https://github.com/max3584/rproxy-api/releases/tag/v0.5.3) and "The webrtc implementation removed (v0.5.3)" in [docs/en/API.md](https://github.com/max3584/rproxy-api/blob/v0.5.3/docs/en/API.md).
 
 **A note on trust**: RproxyRules are outside the tenant limits ([SECURITY.md](SECURITY.md)). They can name any destination. If you cannot trust the people who can write RproxyRules as much as the Gateway's owner, turn them off with `policy.rproxyRules: false` in the GatewayClass parameters. Fleet mode does not read RproxyRules by default (the chart's `fleet.rproxyRules`).
 
@@ -2047,9 +2048,9 @@ How to move rproxy-gateway to a new version. Helm does not update CRDs when it u
 
 ```bash
 # 1. apply rproxy's CRDs first (helm upgrade does not update CRDs)
-kubectl apply --server-side -f https://github.com/max3584/rproxy-gateway/releases/download/v0.4.28/rproxy.max3584.net.yaml
+kubectl apply --server-side -f https://github.com/max3584/rproxy-gateway/releases/download/v0.4.29/rproxy.max3584.net.yaml
 # 2. upgrade the chart
-helm upgrade rproxy-gateway oci://ghcr.io/max3584/charts/rproxy-gateway --version 0.4.28 \
+helm upgrade rproxy-gateway oci://ghcr.io/max3584/charts/rproxy-gateway --version 0.4.29 \
   -n rproxy-gateway-system -f values.yaml
 # 3. check
 kubectl -n rproxy-gateway-system rollout status deploy/rproxy-gateway
@@ -2058,7 +2059,7 @@ kubectl get gateway -A
 
 What an upgrade does, and what to keep in mind:
 
-- Each chart version comes with a fixed rproxy version (the chart's `rproxy.image.tag`; chart 0.4.28 has rproxy 0.5.2). When the rproxy image (or certsync, which is in the controller's image) changes, the pods of every managed Gateway are replaced by a rolling update (10.3). rproxy-gateway does not use rproxy's live handoff and always creates new pods, so a new rproxy minor (v0.4.x to v0.5.0) rolls the same way. With 2 or more replicas, the gap is normally about a second at most ("Availability" in the [README](../../README.en.md)). In fleet mode the DaemonSet is replaced.
+- Each chart version comes with a fixed rproxy version (the chart's `rproxy.image.tag`; chart 0.4.29 has rproxy 0.5.3). When the rproxy image (or certsync, which is in the controller's image) changes, the pods of every managed Gateway are replaced by a rolling update (10.3). rproxy-gateway does not use rproxy's live handoff and always creates new pods, so a new rproxy minor (v0.4.x to v0.5.0) rolls the same way. With 2 or more replicas, the gap is normally about a second at most ("Availability" in the [README](../../README.en.md)). In fleet mode the DaemonSet is replaced.
 - Check each version's changes in the release notes (GitHub Releases). Within v0.4.x, changes do not break your current values or Gateways ([DESIGN-v0.4.x.md](DESIGN-v0.4.x.md) 1.).
 - If you installed with Kustomize or `install.yaml`, `kubectl apply --server-side` the new version's `install.yaml` (it includes the CRDs).
 - To upgrade Gateway API's CRDs, `kubectl apply --server-side` the new version's `standard-install.yaml` (or experimental). The controller looks for new kinds every 30 seconds, so it does not need a restart. Check which Kubernetes versions go with it in "Supported versions" in the [README](../../README.en.md).
@@ -2520,7 +2521,7 @@ For more detail, set `RPROXY_GATEWAY_LOG=debug` as in 13.5. rproxy's own logs ar
 `rproxy-gateway render` draws rproxy's rule sets and the status from a file of manifests. It needs neither a cluster nor rproxy, so use it to check YAML before applying it, or to see what the conversion produces. Put the GatewayClass, Services and EndpointSlices in the same file.
 
 ```bash
-docker run --rm -v $PWD:/w ghcr.io/max3584/rproxy-gateway:0.4.28 render -f /w/manifests.yaml
+docker run --rm -v $PWD:/w ghcr.io/max3584/rproxy-gateway:0.4.29 render -f /w/manifests.yaml
 ```
 
 The `conditions` of `listeners` and `routes` in the output show the same reasons as in a cluster. Items decided by asking rproxy's pods (listener filters, for example) show as "not known (yet)".
