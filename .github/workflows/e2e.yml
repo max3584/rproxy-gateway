@@ -96,12 +96,14 @@ jobs:
     steps:
       - name: packages
         run: apk add --no-cache bash git tar zstd curl gcc musl-dev
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --locked --release
       - run: mkdir -p dist/amd64 && cp target/release/rproxy-gateway dist/amd64/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rproxy-gateway
           path: dist/amd64/rproxy-gateway
@@ -114,7 +116,9 @@ jobs:
     steps:
       - name: packages
         run: apk add --no-cache bash git tar zstd curl gcc musl-dev
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: rproxy-api commit
         id: ref
         shell: bash
@@ -122,18 +126,18 @@ jobs:
           sha=$(git ls-remote https://github.com/max3584/rproxy-api.git "$RPROXY_REF" | head -1 | cut -f1)
           [ -n "$sha" ] || sha=$(git ls-remote https://github.com/max3584/rproxy-api.git master | cut -f1)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         id: cache
         with:
           path: dist/amd64/rproxy-api
           key: rproxy-api-musl-${{ steps.ref.outputs.sha }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: steps.cache.outputs.cache-hit != 'true'
       - name: build
         if: steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: scripts/build-rproxy.sh "${{ steps.ref.outputs.sha }}" dist/amd64
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rproxy-api
           path: dist/amd64/rproxy-api
@@ -147,10 +151,12 @@ jobs:
     steps:
       - name: packages
         run: apk add --no-cache bash git tar zstd curl gcc musl-dev
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: rproxy-api
           path: dist/amd64
@@ -168,8 +174,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           # the binaries only (rproxy-gateway, rproxy-api), not the reports other jobs upload meanwhile
           pattern: rproxy-*
@@ -193,8 +201,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           # the binaries only (rproxy-gateway, rproxy-api), not the reports other jobs upload meanwhile
           pattern: rproxy-*
@@ -204,7 +214,7 @@ jobs:
         run: |
           curl -sLo "$RUNNER_TEMP/kind" https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
           sudo install -m 755 "$RUNNER_TEMP/kind" /usr/local/bin/kind
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: stable
           cache: false
@@ -213,7 +223,7 @@ jobs:
       # GEP-5093 (GatewayAddressRoutability*): the v1.7.0 suite has no test for it yet; the GEP's scenarios
       - name: address routability (scripts/routability.sh)
         run: scripts/routability.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: conformance-report
@@ -240,7 +250,9 @@ jobs:
       builds: ${{ steps.m.outputs.builds }}
       kind: ${{ steps.m.outputs.kind }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - id: m
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -314,8 +326,10 @@ jobs:
       KIND_NODE_IMAGE: ${{ matrix.image }}
       GATEWAY_API_VERSION: ${{ matrix.gwapi }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           # the binaries only (rproxy-gateway, rproxy-api), not the reports other jobs upload meanwhile
           pattern: rproxy-*
@@ -364,7 +378,7 @@ jobs:
       - name: delete the e2e cluster
         if: always()
         run: kind delete cluster --name rproxy-gateway || true
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: stable
           cache: false
@@ -397,7 +411,7 @@ jobs:
             --arg core "$(cat "$w/core-failures" 2>/dev/null || true)" \
             --arg known "${{ matrix.known }}" --arg crds_refused "${{ steps.known.outputs.refused }}" \
             '$ARGS.named' | tee result.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: compat-${{ matrix.k8s }}-${{ matrix.gwapi }}
@@ -417,7 +431,7 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: compat-*
           path: compat
@@ -452,8 +466,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           # the binaries only (rproxy-gateway, rproxy-api), not the reports other jobs upload meanwhile
           pattern: rproxy-*
@@ -463,7 +479,7 @@ jobs:
         run: |
           curl -sLo "$RUNNER_TEMP/kind" https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
           sudo install -m 755 "$RUNNER_TEMP/kind" /usr/local/bin/kind
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: stable
           cache: false
@@ -476,7 +492,7 @@ jobs:
         run: |
           kubectl -n rproxy-gateway-system logs deploy/rproxy-gateway --tail=100 || true
           kubectl -n stress logs -l gateway.networking.k8s.io/gateway-name=stress -c rproxy --tail=100 || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: stress
@@ -488,12 +504,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: kind
         run: |
           curl -sLo "$RUNNER_TEMP/kind" https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
           sudo install -m 755 "$RUNNER_TEMP/kind" /usr/local/bin/kind
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: stable
           cache: false
@@ -505,7 +523,7 @@ jobs:
           REQUIRE: ${{ inputs.report_require || 'full' }}
           OUT_DIR: ${{ github.workspace }}/conformance-report
         run: scripts/conformance-report.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: conformance-report-v${{ inputs.report_version }}-${{ inputs.report_gateway_api || 'v1.6.3' }}

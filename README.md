@@ -3,6 +3,7 @@
 [![CI](https://github.com/max3584/rproxy-gateway/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/max3584/rproxy-gateway/actions/workflows/ci.yml)
 [![e2e](https://github.com/max3584/rproxy-gateway/actions/workflows/e2e.yml/badge.svg?branch=main)](https://github.com/max3584/rproxy-gateway/actions/workflows/e2e.yml)
 [![cargo-deny](https://github.com/max3584/rproxy-gateway/actions/workflows/deny.yml/badge.svg?branch=main)](https://github.com/max3584/rproxy-gateway/actions/workflows/deny.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/max3584/rproxy-gateway/badge)](https://scorecard.dev/viewer/?uri=github.com/max3584/rproxy-gateway)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Renovate](https://img.shields.io/badge/renovate-enabled-brightgreen?logo=renovatebot)](https://github.com/max3584/rproxy-gateway/issues?q=is%3Aissue+is%3Aopen+%22Dependency+Dashboard%22)
 
@@ -170,6 +171,10 @@ cargo fmt --check
 
 - e2e（`scripts/e2e.sh`）と conformance（`scripts/conformance.sh`）は kind で動く（Docker が要る。CI の `e2e` ワークフロー）。rproxy は rproxy-api の master（手動の実行ではほかの ref も）からビルドする。
 - 受け入れテスト（`scripts/acceptance.sh`、手動の `acceptance` ワークフロー）：公開した chart とイメージを、ノード 4 つの kind・MetalLB・cert-manager に入れ、通信を流し続けながら冗長化・証明書の更新・状態の復旧を測る。
+
+## セキュリティ
+
+脆弱性は公開の issue ではなく、GitHub の非公開の脆弱性報告で知らせてください（[SECURITY.md](SECURITY.md)）。CodeQL の静的解析（`.github/workflows/codeql.yml`）を pull request ごとと毎週、OpenSSF Scorecard（`.github/workflows/scorecard.yml`）を毎週回す。
 
 ## ライセンス
 

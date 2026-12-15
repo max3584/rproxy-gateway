@@ -28,11 +28,13 @@ jobs:
       # git: actions/checkout、tar・zstd: actions/cache（busybox の tar では足りない）、gcc・musl-dev: ring
       - name: packages
         run: apk add --no-cache bash git tar zstd curl gcc musl-dev
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: fmt
         run: cargo fmt --check
       - name: clippy
@@ -47,7 +49,9 @@ jobs:
     steps:
       - name: packages
         run: apk add --no-cache bash git helm shellcheck
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: shellcheck
         run: shellcheck scripts/*.sh
       - name: helm lint
@@ -129,7 +133,9 @@ jobs:
     steps:
       - name: packages
         run: apk add --no-cache bash git curl tar helm kustomize
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: kubeconform
         run: curl -sfL https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz | tar xz -C /usr/local/bin kubeconform
       # config/ is rendered from the chart (scripts/render-config.sh), never edited by hand
