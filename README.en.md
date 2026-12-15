@@ -3,6 +3,7 @@
 [![CI](https://github.com/max3584/rproxy-gateway/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/max3584/rproxy-gateway/actions/workflows/ci.yml)
 [![e2e](https://github.com/max3584/rproxy-gateway/actions/workflows/e2e.yml/badge.svg?branch=main)](https://github.com/max3584/rproxy-gateway/actions/workflows/e2e.yml)
 [![cargo-deny](https://github.com/max3584/rproxy-gateway/actions/workflows/deny.yml/badge.svg?branch=main)](https://github.com/max3584/rproxy-gateway/actions/workflows/deny.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/max3584/rproxy-gateway/badge)](https://scorecard.dev/viewer/?uri=github.com/max3584/rproxy-gateway)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Renovate](https://img.shields.io/badge/renovate-enabled-brightgreen?logo=renovatebot)](https://github.com/max3584/rproxy-gateway/issues?q=is%3Aissue+is%3Aopen+%22Dependency+Dashboard%22)
 
@@ -170,6 +171,10 @@ cargo fmt --check
 
 - e2e (`scripts/e2e.sh`) and conformance (`scripts/conformance.sh`) run on kind (Docker needed; the CI `e2e` workflow). rproxy is built from rproxy-api master (another ref when run by hand).
 - Acceptance test (`scripts/acceptance.sh`, the manual `acceptance` workflow): installs the published chart and images on a 4-node kind cluster with MetalLB and cert-manager and measures failover, certificate renewal and state recovery under continuous traffic.
+
+## Security
+
+Please report vulnerabilities privately through GitHub's private vulnerability reporting, not in a public issue ([SECURITY.md](SECURITY.md)). CodeQL static analysis (`.github/workflows/codeql.yml`) runs on every pull request and weekly, and OpenSSF Scorecard (`.github/workflows/scorecard.yml`) weekly.
 
 ## License
 
