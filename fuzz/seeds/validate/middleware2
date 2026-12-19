@@ -1,0 +1,1 @@
+{"redirect_regex": {"regex": "^/(.*)", "replacement": "/x", "status": 308}}

@@ -1,0 +1,1 @@
+{"rateLimit": {"average": 100, "burst": 50, "period": "1m", "sourceCriterion": {"requestHeaderName": "X-User"}}}

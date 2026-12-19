@@ -1,0 +1,154 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: default}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: other, labels: {team: a}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: web, namespace: default}
+spec:
+  clusterIP: 10.96.0.10
+  ports: [{name: http, port: 80, targetPort: 8080}]
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata: {name: web-abc, namespace: default, labels: {kubernetes.io/service-name: web}}
+addressType: IPv4
+ports: [{name: http, port: 8080}]
+endpoints:
+  - addresses: [10.0.0.1]
+    conditions: {ready: true}
+  - addresses: [10.0.0.2]
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: cert, namespace: default}
+type: kubernetes.io/tls
+data: {tls.crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUJ0RENDQVZxZ0F3SUJBZ0lVSys0aW4weWNpc2RDZEVickRPL2Zjb0E0TUNNd0NnWUlLb1pJemowRUF3SXcKR2pFWU1CWUdBMVVFQXd3UFlYQndMbVY0WVcxd2JHVXVZMjl0TUI0WERUSTJNVEl4T1RBM05USTFPRm9YRFRNMgpNVEl4TmpBM05USTFPRm93R2pFWU1CWUdBMVVFQXd3UFlYQndMbVY0WVcxd2JHVXVZMjl0TUZrd0V3WUhLb1pJCnpqMENBUVlJS29aSXpqMERBUWNEUWdBRVo5aC8yMUcvUTNuOUp0OTRxWTRCRE84eUlhR2VrSk1vdDJHNTFBQ2oKdHFZYVYycFl2MkVnb2cvTVNWdXRGNEh1VnZQeUpVaFlpbFBpRTdmT2dCYk1NYU4rTUh3d0hRWURWUjBPQkJZRQpGRGtUT09hZHdHWTl6YzltK0EyajdiVEpnU3RYTUI4R0ExVWRJd1FZTUJhQUZEa1RPT2Fkd0dZOXpjOW0rQTJqCjdiVEpnU3RYTUE4R0ExVWRFd0VCL3dRRk1BTUJBZjh3S1FZRFZSMFJCQ0l3SUlJUFlYQndMbVY0WVcxd2JHVXUKWTI5dGdnMHFMbVY0WVcxd2JHVXVZMjl0TUFvR0NDcUdTTTQ5QkFNQ0EwZ0FNRVVDSVFDdzFySWV5NDZ1WVgybQpiT3VKODYra1lldkVoUkxGQTZGN256Y1pZem9tVFFJZ1Focm5IYVE3UmtJUTNGNHpUbWpQM2hxYitabjFEckppCkRnVmdrdHFva0pVPQotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tCg==, tls.key: LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1JR0hBZ0VBTUJNR0J5cUdTTTQ5QWdFR0NDcUdTTTQ5QXdFSEJHMHdhd0lCQVFRZ3ZaQlVacElrL2pSOW5uYXUKVkROV2NsNjNlMVJ5dHczZ3RvVFdvaklxbXhpaFJBTkNBQVJuMkgvYlViOURlZjBtMzNpcGpnRU03eklob1o2UQpreWkzWWJuVUFLTzJwaHBYYWxpL1lTQ2lEOHhKVzYwWGdlNVc4L0lsU0ZpS1UrSVR0ODZBRnN3eAotLS0tLUVORCBQUklWQVRFIEtFWS0tLS0tCg==}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata: {name: rproxy}
+spec: {controllerName: rproxy.max3584.net/gateway-controller}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: gw, namespace: default, generation: 1}
+spec:
+  gatewayClassName: rproxy
+  listeners:
+    - {name: http, port: 80, protocol: HTTP, allowedRoutes: {namespaces: {from: All}}}
+    - name: https
+      port: 443
+      protocol: HTTPS
+      hostname: "*.example.com"
+      tls: {mode: Terminate, certificateRefs: [{name: cert}]}
+    - {name: tls, port: 8443, protocol: TLS, tls: {mode: Passthrough}}
+    - {name: tcp, port: 5432, protocol: TCP}
+    - {name: udp, port: 53, protocol: UDP}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: native, namespace: default}
+spec:
+  parentRefs: [{name: gw}]
+  hostnames: [native.example.com]
+  rules: [{backendRefs: [{name: web, port: 80}]}]
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: secure, namespace: default}
+spec:
+  chain:
+    middlewares: [{name: hsts}, {name: auth}]
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: hsts, namespace: default}
+spec: {headers: {stsSeconds: 300}}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: auth, namespace: default}
+spec: {basicAuth: {secret: users}}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: to-https, namespace: default}
+spec: {redirectScheme: {scheme: https, permanent: true}}
+---
+apiVersion: traefik.io/v1alpha1
+kind: TLSOption
+metadata: {name: modern, namespace: default}
+spec: {minVersion: VersionTLS13, sniStrict: true}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: app, namespace: default}
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`app.example.com`) && PathPrefix(`/api`)
+      kind: Rule
+      middlewares: [{name: secure}]
+      services: [{name: web, port: 80}]
+    - match: HostRegexp(`{sub:[a-z]+}.example.com`) || Headers(`X-A`, `1`)
+      services: [{name: web, port: http}]
+    - match: Weird(`x`)
+      services: [{name: web, port: 80}]
+  tls:
+    secretName: cert
+    options: {name: modern}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: redirect, namespace: default}
+spec:
+  entryPoints: [web]
+  routes:
+    - match: Host(`app.example.com`)
+      middlewares: [{name: to-https}]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRouteTCP
+metadata: {name: pg, namespace: default}
+spec:
+  entryPoints: [pg]
+  routes: [{match: HostSNI(`*`), services: [{name: db, port: 5432, proxyProtocol: {version: 2}}]}]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRouteTCP
+metadata: {name: reg, namespace: default}
+spec:
+  entryPoints: [websecure]
+  routes: [{match: HostSNI(`registry.example.com`), services: [{name: tls, port: 443}]}]
+  tls: {passthrough: true}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRouteUDP
+metadata: {name: dns, namespace: default}
+spec:
+  entryPoints: [dns]
+  routes: [{services: [{name: db, port: 5432}]}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: legacy, namespace: default}
+spec:
+  ingressClassName: rproxy
+  rules:
+    - host: legacy.example.com
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: web, port: {number: 80}}}}
+          - {path: /exact, pathType: Exact, backend: {service: {name: web, port: {name: http}}}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: other-class, namespace: default}
+spec:
+  ingressClassName: nginx
+  rules: [{host: x.example.com, http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: web, port: {number: 80}}}}]}}]

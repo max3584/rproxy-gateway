@@ -1,0 +1,92 @@
+name: Fuzz (long)
+
+# ファジングの長い実行：fuzz/ の全部のターゲットを 1 時間ずつ（手動では最大 5.4 時間）、ターゲットごとに 1 つの
+# ジョブで、毎週と手動で動かす。必須のチェックではない。
+#
+# 同時に動かすのは 3 つまで（max-parallel）：アカウントの同時実行のジョブ 20 をリポジトリ全部で分けあっている。
+# dtls13 の長いファジングが全部のターゲットを一度に何時間も動かし、ほかのリポジトリの CI を待たせた（dtls13 の PR #43）。
+#
+# 各ジョブは前回のコーパス（actions/cache）と fuzz/seeds/ から始め、終わったら（落ちても）libFuzzer の -merge=1 で
+# 小さくしてキャッシュに入れる。PR の短い実行（fuzz.yml）も同じキャッシュを読む。キャッシュは 7 日使われないと
+# 消えるので、間に PR がなければ毎週の実行は fuzz/seeds/ だけから始まることがある。
+#
+# panic・リーク・タイムアウト・メモリの使いすぎはジョブを落とし、入力を成果物 `fuzz-crash-<target>`（90 日）に上げる。
+# 手元で再現するには：
+#
+#   cargo +nightly fuzz run --debug-assertions <target> <入力のファイル>
+#
+# ランナーの VM で動かす（ASan は glibc のターゲットだけ。fuzz-build.yml を見る）。
+# アクションはコミットの SHA で固定し、版をコメントに書く。
+on:
+  schedule:
+    - cron: "41 17 * * 6"   # 毎週日曜 2:41（JST）
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: ターゲットごとの秒数（最大 19500。ジョブの上限は 6 時間）
+        required: false
+        default: "3600"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-long
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    uses: ./.github/workflows/fuzz-build.yml
+
+  fuzz:
+    name: fuzz (${{ matrix.target }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      # 先頭のコメントを見る：アカウントの同時実行のジョブを空けておく
+      max-parallel: 3
+      matrix:
+        target: ${{ fromJSON(needs.build.outputs.targets) }}
+    env:
+      TARGET: ${{ matrix.target }}
+      SECONDS_INPUT: ${{ inputs.seconds }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: fuzz-targets
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+      - name: fuzz
+        run: |
+          seconds="${SECONDS_INPUT:-3600}"
+          case "$seconds" in
+            ''|*[!0-9]*) echo "::error::seconds must be a number"; exit 1 ;;
+          esac
+          if [ "$seconds" -gt 19500 ]; then seconds=19500; fi
+          scripts/fuzz.sh run "$TARGET" "$seconds"
+      - name: minimise the corpus
+        if: always()
+        run: scripts/fuzz.sh merge "$TARGET"
+      - if: always()
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-crash-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}/
+          if-no-files-found: ignore
+          retention-days: 90

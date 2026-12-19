@@ -1,0 +1,1 @@
+{"forward_auth": {"service": "s", "path": "/auth", "protocol": "grpc", "client_request": true, "allow_status": [200], "response_headers": ["*"], "forward_body": {"max_bytes": 1024}}}

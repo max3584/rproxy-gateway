@@ -1,0 +1,62 @@
+# ファジングのターゲット（cargo-fuzz）。権限の低い利用者が書ける入力（Gateway API のリソース、
+# Ingress・Traefik のリソース、certificateRefs の Secret の PEM）を読むところ。
+# rproxy-gateway のパッケージとは別のワークスペース（cargo-fuzz は nightly が要る）なので、
+# リポジトリの直下の cargo build・test・deny には入らない。CLAUDE.md の「ファジング」を見る。
+#
+#   cargo +nightly fuzz run --debug-assertions render
+[package]
+name = "rproxy-gateway-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+rproxy-gateway = { path = ".." }
+serde_json = "1"
+
+# its own workspace, so the repository root's commands do not pick it up
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "pem"
+path = "fuzz_targets/pem.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hostname"
+path = "fuzz_targets/hostname.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "validate"
+path = "fuzz_targets/validate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "render"
+path = "fuzz_targets/render.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "traefik_middleware"
+path = "fuzz_targets/traefik_middleware.rs"
+test = false
+doc = false
+bench = false

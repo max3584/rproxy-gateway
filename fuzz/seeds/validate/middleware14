@@ -1,0 +1,1 @@
+{"geoip": {"deny_countries": ["JP"], "allow_asns": [64512], "unknown": "deny"}}

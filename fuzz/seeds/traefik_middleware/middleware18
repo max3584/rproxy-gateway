@@ -1,0 +1,1 @@
+{"errors": {"status": ["500-599", "404"], "service": {"name": "errs", "port": 80}, "query": "/{status}.html"}}

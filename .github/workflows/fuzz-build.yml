@@ -1,0 +1,53 @@
+name: Fuzz build
+
+# ファジングのターゲットを 1 回だけビルドして（nightly、cargo-fuzz、AddressSanitizer、debug assertions）、
+# 成果物 `fuzz-targets` に上げる。ターゲットの名前は出力 `targets`（JSON の配列、matrix 用）。
+# fuzz.yml と fuzz-long.yml から呼ぶ。
+#
+# ランナーの VM（ubuntu-latest）で直接動かす（CLAUDE.md の「CI の実行環境」の例外）：Rust の AddressSanitizer は
+# x86_64-unknown-linux-gnu などの glibc のターゲットにしかなく、Alpine（musl）では使えない。
+#
+# アクションはコミットの SHA で固定し、版をコメントに書く。
+on:
+  workflow_call:
+    outputs:
+      targets:
+        description: ファジングのターゲットの名前（JSON の配列）
+        value: ${{ jobs.build.outputs.targets }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      targets: ${{ steps.build.outputs.targets }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: nightly
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-fuzz
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: fuzz
+      - id: build
+        run: scripts/fuzz.sh build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-targets
+          path: fuzz-targets.tar.gz
+          retention-days: 1
+          # gzip のアーカイブなので圧縮しない
+          compression-level: 0

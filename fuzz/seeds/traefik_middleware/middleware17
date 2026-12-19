@@ -1,0 +1,1 @@
+{"forwardAuth": {"address": "http://auth.default.svc:8080/verify", "trustForwardHeader": true, "authResponseHeaders": ["X-User"], "authRequestHeaders": ["Cookie"]}}

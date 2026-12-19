@@ -1,0 +1,1 @@
+{"chain": {"middlewares": [{"name": "a"}, {"name": "b", "namespace": "other"}, {"name": "c@kubernetescrd"}]}}

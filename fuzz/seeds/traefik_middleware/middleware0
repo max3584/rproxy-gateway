@@ -1,0 +1,1 @@
+{"headers": {"stsSeconds": 300, "frameDeny": true, "customRequestHeaders": {"X-A": "1", "X-B": ""}, "accessControlAllowOriginList": ["https://a.example.com"], "accessControlAllowMethods": ["GET"]}}

@@ -36,7 +36,10 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: fmt
-        run: cargo fmt --check
+        run: |
+          cargo fmt --check
+          # fuzz/ is a workspace of its own (cargo fmt does not see it); rustfmt.toml applies there too
+          rustfmt --edition 2024 --check fuzz/fuzz_targets/*.rs
       - name: clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: tests

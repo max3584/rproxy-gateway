@@ -1,0 +1,1 @@
+{"basicAuth": {"secret": "users", "realm": "r", "removeHeader": true}}

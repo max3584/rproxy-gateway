@@ -1,0 +1,1 @@
+{"plugin": {"bouncer": {"enabled": true, "crowdsecMode": "stream", "forwardedHeadersTrustedIPs": ["10.0.0.0/8"]}}}
