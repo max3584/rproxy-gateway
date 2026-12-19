@@ -1,0 +1,1 @@
+{"cors": {"allow_origins": ["https://*.bar.com"], "allow_methods": ["GET"], "max_age": 60, "allow_credentials": true}}

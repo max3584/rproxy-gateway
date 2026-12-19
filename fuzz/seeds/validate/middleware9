@@ -1,0 +1,1 @@
+{"retry": {"attempts": 2, "initial_interval": "100ms", "status": ["502-504"]}}

@@ -1,0 +1,1 @@
+{"replacePathRegex": {"regex": "^/a/(.*)", "replacement": "/b/$1"}}

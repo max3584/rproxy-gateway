@@ -7,3 +7,8 @@ __pycache__/
 
 # Claude Code の作業用（エージェントの worktree）
 /.claude/worktrees/
+
+# fuzz.yml・fuzz-long.yml（scripts/fuzz.sh）がリポジトリの直下に作るもの
+/fuzz-bin/
+/fuzz-targets.tar.gz
+/fuzz.log

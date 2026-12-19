@@ -1,0 +1,84 @@
+name: Fuzz
+
+# ファジング（fuzz/、cargo-fuzz、libFuzzer に AddressSanitizer と debug assertions）の短い実行。
+# 権限の低い利用者が書ける入力（Gateway API のリソース、Ingress・Traefik のリソース、certificateRefs の
+# Secret の PEM）を読むところを、PR（src/・fuzz/ などを変えたもの）と main への push でターゲットごとに 90 秒動かす。
+# 必須のチェックではない。長い実行は fuzz-long.yml（毎週）で、ここはそのコーパス（actions/cache）を読むだけで保存しない。
+#
+# ジョブ build がターゲットを 1 回ビルドし（fuzz-build.yml）、matrix の fuzz がターゲットごとに動かす。
+# panic・リーク・タイムアウト・メモリの使いすぎはそのジョブを落とし、入力を成果物 `fuzz-crash-<target>` に上げる。
+# 手元で再現するには：
+#
+#   cargo +nightly fuzz run --debug-assertions <target> <入力のファイル>
+#
+# ランナーの VM で動かす（ASan は glibc のターゲットだけ。fuzz-build.yml を見る）。
+# アクションはコミットの SHA で固定し、版をコメントに書く。
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - fuzz/**
+      - Cargo.toml
+      - Cargo.lock
+      - scripts/fuzz.sh
+      - .github/workflows/fuzz.yml
+      - .github/workflows/fuzz-build.yml
+  pull_request:
+    paths:
+      - src/**
+      - fuzz/**
+      - Cargo.toml
+      - Cargo.lock
+      - scripts/fuzz.sh
+      - .github/workflows/fuzz.yml
+      - .github/workflows/fuzz-build.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # ターゲットごとの秒数
+  FUZZ_SECONDS: 90
+
+jobs:
+  build:
+    uses: ./.github/workflows/fuzz-build.yml
+
+  fuzz:
+    name: fuzz (${{ matrix.target }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.build.outputs.targets) }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: fuzz-targets
+      # 前回の長い実行のコーパス（あれば）。ここでは保存しない
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+      - run: scripts/fuzz.sh run "$TARGET" "$FUZZ_SECONDS"
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-crash-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}/
+          if-no-files-found: ignore

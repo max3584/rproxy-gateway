@@ -1,0 +1,1 @@
+{"rate_limit": {"average": 10, "burst": 20, "period": "1s", "source": "ip"}}
