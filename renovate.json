@@ -15,6 +15,15 @@
   "prConcurrentLimit": 5,
   "platformAutomerge": false,
   "rebaseWhen": "behind-base-branch",
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/tests/**",
+    "**/__fixtures__/**"
+  ],
   "lockFileMaintenance": {
     "enabled": true,
     "automerge": true,
@@ -48,6 +57,23 @@
         "github-actions"
       ],
       "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Dockerfile の FROM はタグと digest で固定し（image:tag@sha256:…）、digest も更新する",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "pinDigests": true
+    },
+    {
+      "description": "test/stress の Go は Dockerfile の golang イメージだけで上げる（go.mod の go の行は最低の版なので動かさない）",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchFileNames": [
+        "test/stress/go.mod"
+      ],
+      "enabled": false
     },
     {
       "description": "Cargo.lock をコミットしているので、互換の範囲の更新は Cargo.lock だけを上げる（Cargo.toml の下限は互換が切れる更新のときだけ上がる）",
