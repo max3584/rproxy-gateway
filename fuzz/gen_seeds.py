@@ -209,8 +209,12 @@ def manifests():
     for m in re.findall(r'r#"(.*?)"#', tests, re.S):
         if "kind:" not in m:
             continue
-        if "{{" in m:  # a format! string
+        if "{{" in m:  # a format! string: left out when it has arguments ({}, {name}), else unescaped
+            if re.search(r"\{[A-Za-z0-9_:?]*\}", m.replace("{{", "").replace("}}", "")):
+                continue
             m = m.replace("{{", "{").replace("}}", "}")
+        elif re.search(r"\{[A-Za-z_][A-Za-z0-9_]*\}", m):  # {name}: an argument of format!
+            continue
         out.append(("test", m))
     return out
 

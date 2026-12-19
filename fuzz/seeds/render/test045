@@ -27,7 +27,7 @@ apiVersion: v1
 kind: Secret
 metadata: {name: cert, namespace: default}
 type: kubernetes.io/tls
-data: {tls.crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUJ0RENDQVZxZ0F3SUJBZ0lVSys0aW4weWNpc2RDZEVickRPL2Zjb0E0TUNNd0NnWUlLb1pJemowRUF3SXcKR2pFWU1CWUdBMVVFQXd3UFlYQndMbVY0WVcxd2JHVXVZMjl0TUI0WERUSTJNVEl4T1RBM05USTFPRm9YRFRNMgpNVEl4TmpBM05USTFPRm93R2pFWU1CWUdBMVVFQXd3UFlYQndMbVY0WVcxd2JHVXVZMjl0TUZrd0V3WUhLb1pJCnpqMENBUVlJS29aSXpqMERBUWNEUWdBRVo5aC8yMUcvUTNuOUp0OTRxWTRCRE84eUlhR2VrSk1vdDJHNTFBQ2oKdHFZYVYycFl2MkVnb2cvTVNWdXRGNEh1VnZQeUpVaFlpbFBpRTdmT2dCYk1NYU4rTUh3d0hRWURWUjBPQkJZRQpGRGtUT09hZHdHWTl6YzltK0EyajdiVEpnU3RYTUI4R0ExVWRJd1FZTUJhQUZEa1RPT2Fkd0dZOXpjOW0rQTJqCjdiVEpnU3RYTUE4R0ExVWRFd0VCL3dRRk1BTUJBZjh3S1FZRFZSMFJCQ0l3SUlJUFlYQndMbVY0WVcxd2JHVXUKWTI5dGdnMHFMbVY0WVcxd2JHVXVZMjl0TUFvR0NDcUdTTTQ5QkFNQ0EwZ0FNRVVDSVFDdzFySWV5NDZ1WVgybQpiT3VKODYra1lldkVoUkxGQTZGN256Y1pZem9tVFFJZ1Focm5IYVE3UmtJUTNGNHpUbWpQM2hxYitabjFEckppCkRnVmdrdHFva0pVPQotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tCg==, tls.key: LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1JR0hBZ0VBTUJNR0J5cUdTTTQ5QWdFR0NDcUdTTTQ5QXdFSEJHMHdhd0lCQVFRZ3ZaQlVacElrL2pSOW5uYXUKVkROV2NsNjNlMVJ5dHczZ3RvVFdvaklxbXhpaFJBTkNBQVJuMkgvYlViOURlZjBtMzNpcGpnRU03eklob1o2UQpreWkzWWJuVUFLTzJwaHBYYWxpL1lTQ2lEOHhKVzYwWGdlNVc4L0lsU0ZpS1UrSVR0ODZBRnN3eAotLS0tLUVORCBQUklWQVRFIEtFWS0tLS0tCg==}
+data: {tls.crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUJ0RENDQVZxZ0F3SUJBZ0lVZUxVSkgzdllrbUh2Z281NFROaklnUFNPZGVvd0NnWUlLb1pJemowRUF3SXcKR2pFWU1CWUdBMVVFQXd3UFlYQndMbVY0WVcxd2JHVXVZMjl0TUI0WERUSTJNVEl4T1RBNE16QTFORm9YRFRNMgpNVEl4TmpBNE16QTFORm93R2pFWU1CWUdBMVVFQXd3UFlYQndMbVY0WVcxd2JHVXVZMjl0TUZrd0V3WUhLb1pJCnpqMENBUVlJS29aSXpqMERBUWNEUWdBRTFqSFhqQnU3M21NSEFXcE9ObVhTSlhpUThoSHNnbUZkVEhDMi83eWUKa1RwMm43MFluZHA0MXVBNWRWSHlXQXdPTGgvdDlIMzZzNlhhTWFldHJNdzhlNk4rTUh3d0hRWURWUjBPQkJZRQpGQ3lMdVl1SFMvbUR2MUc0UnlHaVUycWFMR2lNTUI4R0ExVWRJd1FZTUJhQUZDeUx1WXVIUy9tRHYxRzRSeUdpClUycWFMR2lNTUE4R0ExVWRFd0VCL3dRRk1BTUJBZjh3S1FZRFZSMFJCQ0l3SUlJUFlYQndMbVY0WVcxd2JHVXUKWTI5dGdnMHFMbVY0WVcxd2JHVXVZMjl0TUFvR0NDcUdTTTQ5QkFNQ0EwZ0FNRVVDSUV4WHBKc2FxSWdnemJsRgpqemRiSVcrT29raElJd3kwcjNPaXhlTitEUkRKQWlFQXdqM3huZmU5VkdMQnV0U1JNWGZzOFYvOVdmVGUvN1dMCm5OTmhYa2l3cE1RPQotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tCg==, tls.key: LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1JR0hBZ0VBTUJNR0J5cUdTTTQ5QWdFR0NDcUdTTTQ5QXdFSEJHMHdhd0lCQVFRZ3BvVThxRHhuK0duZHlWSDMKZE55NWhrdmJiVnVKS2NsVCtrSENzN1lZQktXaFJBTkNBQVRXTWRlTUc3dmVZd2NCYWs0MlpkSWxlSkR5RWV5QwpZVjFNY0xiL3ZKNlJPbmFmdlJpZDJualc0RGwxVWZKWURBNHVIKzMwZmZxenBkb3hwNjJzekR4NwotLS0tLUVORCBQUklWQVRFIEtFWS0tLS0tCg==}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: GatewayClass
@@ -51,16 +51,38 @@ spec:
     - {name: udp, port: 53, protocol: UDP}
 ---
 apiVersion: v1
-kind: Secret
-metadata: {name: cert, namespace: default}
-type: kubernetes.io/tls
-stringData:
-  tls.crt: |
-{}
-  tls.key: |
-{}
+kind: Service
+metadata: {name: web2, namespace: default}
+spec: {ports: [{name: http, port: 80}]}
 ---
-apiVersion: v1
-kind: Secret
-metadata: {name: broken, namespace: default}
-stringData: {tls.crt: nope, tls.key: nope}
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata: {name: web2-1, namespace: default, labels: {kubernetes.io/service-name: web2}}
+addressType: IPv4
+ports: [{name: http, port: 8081}]
+endpoints: [{addresses: [10.0.1.1]}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: f, namespace: default}
+spec:
+  parentRefs: [{name: gw}]
+  rules:
+    - matches: [{path: {value: /redirect}}]
+      filters:
+        - type: RequestRedirect
+          requestRedirect: {hostname: example.org, statusCode: 301}
+    - matches: [{path: {value: /rewrite}}]
+      filters:
+        - type: URLRewrite
+          urlRewrite: {path: {type: ReplacePrefixMatch, replacePrefixMatch: /new}}
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set: [{name: X-A, value: a}]
+            add: [{name: X-B, value: b}]
+            remove: [X-C]
+      backendRefs:
+        - {name: web, port: 80, weight: 3}
+        - {name: web2, port: 80, weight: 1}
+    - matches: [{path: {value: /missing}}]
+      backendRefs: [{name: nothing, port: 80}]
