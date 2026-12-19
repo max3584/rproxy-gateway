@@ -31,6 +31,8 @@ binary() {
 case "${1:-}" in
 build)
 	# ターゲットを明示する（taiki-e/install-action の cargo-fuzz は musl のビルドで、そのままだと自分のターゲットを選ぶ）
+	# fuzz/Cargo.lock のとおりに（cargo-fuzz には --locked がないので、先に --locked で解決できるかを確かめる）
+	cargo +nightly metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml >/dev/null
 	(cd fuzz && cargo +nightly fuzz build --release --debug-assertions --target x86_64-unknown-linux-gnu)
 	targets=$(cd fuzz && cargo +nightly fuzz list)
 	dir=fuzz/target/x86_64-unknown-linux-gnu/release
